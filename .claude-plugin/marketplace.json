@@ -1,7 +1,7 @@
 {
   "name": "context-kit",
   "description": "Context-window discipline for swarms of long-lived Claude Code agents.",
-  "owner": { "name": "the context-kit authors" },
+  "owner": { "name": "Alex Le Heux" },
   "plugins": [
     {
       "name": "context-kit",

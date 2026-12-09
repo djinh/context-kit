@@ -2,9 +2,6 @@
 
 Context-window discipline for a swarm of long-lived Claude Code sessions.
 
-> TODO (owner): replace "the context-kit authors" in `LICENSE`, `.claude-plugin/plugin.json`
-> and `.claude-plugin/marketplace.json` with the real copyright holder before publishing.
-
 ## The problem
 
 A Claude Code session that runs for days fills its context window. Claude Code then
@@ -162,4 +159,4 @@ socket: `CONTEXT_KIT_SOCKET_PREFIX=test- tmux -L test-a new-session -d -s main '
 
 ## License
 
-MIT, see `LICENSE`.
+BSD 2-Clause, see `LICENSE`. Copyright (c) 2026, Alex Le Heux.

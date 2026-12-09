@@ -2,7 +2,7 @@
   "name": "context-kit",
   "description": "Context-window discipline for long-lived Claude Code agents: notes-file reminders after compaction or restart, a compaction log, and a coordinator skill.",
   "version": "0.1.0",
-  "author": { "name": "the context-kit authors" },
-  "license": "MIT",
+  "author": { "name": "Alex Le Heux" },
+  "license": "BSD-2-Clause",
   "keywords": ["context", "compaction", "multi-agent", "hooks"]
 }
