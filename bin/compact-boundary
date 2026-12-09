@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# compact-boundary SLUG [NOTE]
+# Call at a session's clean point. Reads ctx% from the pane. Below CONTEXT_KIT_MIN_CTX it only logs.
+# Otherwise it waits for the session to be idle, types /compact with the keep-list, waits for the
+# compaction to finish and logs ctx before and after.
+# Keep-list: $CONTEXT_KIT_KEEP_DIR/SLUG.txt, else _generic.txt, else a built-in generic text.
+# Exit: 0 done or below threshold, 1 stayed busy, 2 no ctx reading.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+slug=${1:?usage: compact-boundary SLUG [NOTE]}
+note=${2:-}
+tries=${CONTEXT_KIT_TRIES:-6}        # attempts while the session is busy
+retry=${CONTEXT_KIT_RETRY_SLEEP:-20} # seconds between attempts
+
+before=$(ck_ctx "$slug")
+if [ -z "$before" ]; then echo "$slug: no 'ctx NN%' in the pane (is the status line installed?)" >&2; exit 2; fi
+if [ "$before" -lt "$CK_MIN" ]; then
+	ck_log "$slug boundary at ${before}%: below ${CK_MIN}%, no compaction. $note"; exit 0
+fi
+
+keep=
+for f in "$CK_KEEP_DIR/$slug.txt" "$CK_KEEP_DIR/_generic.txt"; do
+	[ -s "$f" ] && { keep=$(cat "$f"); break; }
+done
+[ -n "$keep" ] || keep="Keep: the current task and its state, decisions made with the human, open items, file paths in use. First thing afterwards: read your notes file."
+[ -n "$note" ] && keep="$keep Note: $note"
+
+ok=0
+for ((i = 0; i < tries; i++)); do
+	if "$here/compact-session" "$slug" "$keep"; then ok=1; break; fi
+	[ "$i" -lt $((tries - 1)) ] && sleep "$retry"
+done
+if [ $ok = 0 ]; then ck_log "$slug boundary at ${before}%: session stayed busy or blocked, NOT compacted. $note"; exit 1; fi
+
+sleep 15
+k=0
+while ck_pane "$slug" | grep -q 'Compacting conversation' && [ $k -lt 30 ]; do sleep 8; k=$((k + 1)); done
+# the status line can lag behind the end of the compaction: wait for the figure to change
+after=$(ck_ctx "$slug"); k=0
+while [ "$after" = "$before" ] && [ $k -lt 9 ]; do sleep 10; k=$((k + 1)); after=$(ck_ctx "$slug"); done
+ck_log "$slug compaction done: ${before}% -> ${after:-?}%. $note"

@@ -1,0 +1,11 @@
+# User unit: one pass of compact-sweep. Started by context-kit-sweep.timer.
+# Adjust the path to where you cloned the kit; put settings in the Environment lines.
+[Unit]
+Description=context-kit: compact idle sessions above the threshold
+
+[Service]
+Type=oneshot
+Environment=CONTEXT_KIT_MIN_CTX=20
+Environment=CONTEXT_KIT_SKIP=coordinator
+ExecStart=%h/context-kit/bin/compact-sweep
+ExecStartPost=-%h/context-kit/bin/ctx-watch

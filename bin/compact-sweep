@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# compact-sweep
+# For every session (CONTEXT_KIT_SESSIONS, else sockets named CONTEXT_KIT_SOCKET_PREFIX*):
+# if it is idle with an empty input box and ctx >= CONTEXT_KIT_MIN_CTX, run compact-boundary.
+# Never touches sessions in CONTEXT_KIT_SKIP, sessions with typed text, or busy sessions.
+# Meant to run periodically (see systemd/). Set CONTEXT_KIT_DRY_RUN=1 to only print what it would do.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+skip=" ${CONTEXT_KIT_SKIP:-} "
+for slug in $(ck_sessions); do
+	case "$skip" in *" $slug "*) continue ;; esac
+	ctx=$(ck_ctx "$slug")
+	[ -n "$ctx" ] || { echo "$slug: no ctx reading, skipped"; continue; }
+	[ "$ctx" -ge "$CK_MIN" ] || continue
+	state=$(ck_state "$slug")
+	if [ "$state" != idle ]; then echo "$slug: ctx ${ctx}%, $state, skipped"; continue; fi
+	if [ -n "${CONTEXT_KIT_DRY_RUN:-}" ]; then echo "$slug: ctx ${ctx}%, idle, would compact"; continue; fi
+	"$here/compact-boundary" "$slug" "sweep ${ctx}%" 2>&1 | tail -1
+done

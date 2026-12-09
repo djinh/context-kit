@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# session-run SLUG
+# Runs inside the tmux session started by systemd/claude-session@.service.
+# Reads $CONTEXT_KIT_SESSION_DIR/SLUG.env (default ~/.config/context-kit/sessions) with:
+#   DIR=/path/to/working/dir        required
+#   SESSION_ID=<uuid>               required; fixed so a restart resumes the same conversation
+#   MODEL=  EXTRA_ARGS=             optional (EXTRA_ARGS is split on spaces, e.g. "--permission-mode acceptEdits")
+# First start: claude --session-id ID. Later starts: claude --resume ID.
+# After resuming, the SessionStart hook (if the plugin is installed) tells the agent to read its notes.
+set -u
+slug=${1:?usage: session-run SLUG}
+base=${CONTEXT_KIT_SESSION_DIR:-$HOME/.config/context-kit/sessions}
+env_file=$base/$slug.env
+DIR='' SESSION_ID='' MODEL='' EXTRA_ARGS=''
+[ -r "$env_file" ] || { echo "session-run: no $env_file" >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$env_file"
+case $SESSION_ID in
+	[0-9a-f]*-*-*-*-*) ;;
+	*) echo "session-run: $slug needs a SESSION_ID uuid in $env_file (uuidgen)" >&2; exit 1 ;;
+esac
+cd "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
+args=()
+[ -n "$MODEL" ] && args+=(--model "$MODEL")
+# shellcheck disable=SC2206
+[ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
+# Claude Code stores transcripts under ~/.claude/projects/<cwd with / and . replaced by ->/<id>.jsonl
+proj=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$PWD" | tr '/.' '--')
+if [ -f "$proj/$SESSION_ID.jsonl" ]; then
+	exec claude --resume "$SESSION_ID" --name "$slug" "${args[@]}"
+else
+	exec claude --session-id "$SESSION_ID" --name "$slug" "${args[@]}"
+fi

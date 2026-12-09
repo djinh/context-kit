@@ -1,0 +1,67 @@
+# shellcheck shell=bash disable=SC2034
+# context-kit shared helpers. Sourced by the other scripts; not executable.
+#
+# Configuration (all optional, environment variables):
+#   CONTEXT_KIT_TMUX            tmux binary or command            (default: tmux)
+#   CONTEXT_KIT_SOCKET_PREFIX   tmux socket = PREFIX + slug       (default: cs-)
+#   CONTEXT_KIT_TMUX_SESSION    tmux session name in each socket  (default: main)
+#   CONTEXT_KIT_MIN_CTX         compact at or above this ctx %    (default: 20)
+#   CONTEXT_KIT_WARN_CTX        watchdog threshold, ctx %         (default: 70)
+#   CONTEXT_KIT_KEEP_DIR        keep-lists: <slug>.txt, _generic.txt
+#                               (default: ~/.config/context-kit/keep)
+#   CONTEXT_KIT_LOG_DIR         logs                              (default: ~/.local/state/context-kit)
+#   CONTEXT_KIT_SESSIONS        space-separated slugs for sweep/watch
+#                               (default: discover sockets named PREFIX*)
+#   CONTEXT_KIT_SKIP            slugs the sweep must never touch (e.g. the coordinator)
+#   CONTEXT_KIT_PROMPT_CHAR     input-box prompt character        (default: ❯)
+
+CK_TMUX=${CONTEXT_KIT_TMUX:-tmux}
+CK_PREFIX=${CONTEXT_KIT_SOCKET_PREFIX:-cs-}
+CK_SESSION=${CONTEXT_KIT_TMUX_SESSION:-main}
+CK_MIN=${CONTEXT_KIT_MIN_CTX:-20}
+CK_WARN=${CONTEXT_KIT_WARN_CTX:-70}
+CK_KEEP_DIR=${CONTEXT_KIT_KEEP_DIR:-$HOME/.config/context-kit/keep}
+CK_LOG_DIR=${CONTEXT_KIT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/context-kit}
+CK_PROMPT=${CONTEXT_KIT_PROMPT_CHAR:-❯}
+
+ck_now() { date '+%F %T'; }
+ck_log() { mkdir -p "$CK_LOG_DIR"; printf '%s %s\n' "$(ck_now)" "$*" | tee -a "$CK_LOG_DIR/compact.log"; }
+
+# ck_tmux SLUG TMUX-ARGS...
+ck_tmux() { local slug=$1; shift; $CK_TMUX -L "$CK_PREFIX$slug" "$@"; }
+
+# Visible pane text, colours kept (-e) so dim ghost text can be recognised.
+ck_pane_raw() { ck_tmux "$1" capture-pane -e -p -t "$CK_SESSION" 2>/dev/null; }
+
+# Pane text with ghost text (dim, ESC[2m) and all other escapes removed, no-break spaces
+# turned into spaces. Claude Code shows a dim suggestion after the prompt; it is not typed text.
+ck_pane() {
+	ck_pane_raw "$1" |
+		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
+}
+
+# ck_ctx SLUG: prints the integer from the last "ctx NN%" in the pane, or nothing.
+ck_ctx() { ck_pane "$1" | grep -Eo 'ctx [0-9]+%' | tail -1 | tr -dc '0-9'; }
+
+# ck_state SLUG: prints one of  busy | typed | idle | gone
+#   busy  a turn is running (spinner line or "esc to interrupt")
+#   typed the input box holds text (the human's or another agent's); never type over it
+#   idle  empty input box, no turn running
+ck_state() {
+	local pane tail
+	ck_tmux "$1" has-session -t "$CK_SESSION" 2>/dev/null || { echo gone; return; }
+	pane=$(ck_pane "$1")
+	tail=$(printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -12)
+	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt'; then echo busy; return; fi
+	if printf '%s\n' "$tail" | grep -Eq "^${CK_PROMPT}[[:space:]]*$"; then echo idle; return; fi
+	if printf '%s\n' "$tail" | grep -q "^${CK_PROMPT}"; then echo typed; return; fi
+	echo busy   # no prompt visible (dialog, startup, mid-redraw): treat as not safe
+}
+
+# ck_sessions: slugs to act on.
+ck_sessions() {
+	if [ -n "${CONTEXT_KIT_SESSIONS:-}" ]; then printf "%s\n" "$CONTEXT_KIT_SESSIONS" | tr " " "\n"; return; fi
+	local d f; d=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
+	for f in "$d/$CK_PREFIX"*; do [ -S "$f" ] && basename "$f"; done | sed "s/^$CK_PREFIX//" |
+		while read -r s; do ck_tmux "$s" has-session -t "$CK_SESSION" 2>/dev/null && echo "$s"; done
+}

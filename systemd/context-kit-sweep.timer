@@ -1,0 +1,11 @@
+# Runs the sweep every two hours. Install next to the service, then:
+#   systemctl --user enable --now context-kit-sweep.timer
+[Unit]
+Description=context-kit: periodic compaction sweep
+
+[Timer]
+OnBootSec=30min
+OnUnitActiveSec=2h
+
+[Install]
+WantedBy=timers.target

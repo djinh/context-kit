@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ctx-watch
+# Watchdog: print one line per session at or above CONTEXT_KIT_WARN_CTX (default 70%).
+# Exit 1 if there is any such line, so a timer or the coordinator can alert on it.
+# A session this full should be compacted at its next clean point (compact-boundary).
+# With -a, print every session with its ctx and state.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+all=0; [ "${1:-}" = "-a" ] && all=1
+hit=0
+for slug in $(ck_sessions); do
+	ctx=$(ck_ctx "$slug")
+	if [ -z "$ctx" ]; then [ $all = 1 ] && echo "$slug: ctx ?"; continue; fi
+	if [ "$ctx" -ge "$CK_WARN" ]; then echo "$slug: ctx ${ctx}% >= ${CK_WARN}%, $(ck_state "$slug"): compact at next clean point"; hit=1
+	elif [ $all = 1 ]; then echo "$slug: ctx ${ctx}%, $(ck_state "$slug")"; fi
+done
+exit $hit

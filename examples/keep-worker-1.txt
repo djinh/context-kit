@@ -1,0 +1,1 @@
+Keep: my current task and its state, decisions made with the human, the list of open items, the file paths I am editing, and the next step. Details live in NOTES.md; read it first after compaction.

@@ -1,0 +1,20 @@
+# User unit: one Claude Code session per instance, inside its own tmux server.
+# Install: cp to ~/.config/systemd/user/, adjust the two paths, then
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now claude-session@worker-1
+# Keep it running after logout: loginctl enable-linger "$USER"
+# Look at it: tmux -L cs-worker-1 attach -t main   (detach: Ctrl-b d)
+# The socket name (cs-%i) must match CONTEXT_KIT_SOCKET_PREFIX + slug.
+[Unit]
+Description=Claude Code session %i (in tmux)
+
+[Service]
+Type=forking
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/tmux -L cs-%i new-session -d -s main -x 200 -y 50 %h/context-kit/bin/session-run %i
+ExecStop=-/usr/bin/tmux -L cs-%i kill-server
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=default.target

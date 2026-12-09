@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# compact-session SLUG [KEEP-INSTRUCTIONS]
+# Type "/compact <keep-instructions>" into a session's tmux pane, but only when it is safe:
+# no turn running and an empty input box. A session cannot compact itself; a coordinator does it.
+# Exit: 0 sent, 2 no such session, 3 busy, 4 text in the input box, 5 keep-list too long.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+slug=${1:?usage: compact-session SLUG [KEEP-INSTRUCTIONS]}
+keep=${2:-}
+
+state=$(ck_state "$slug")
+case $state in
+	gone)  echo "$slug: no tmux session" >&2; exit 2 ;;
+	busy)  echo "$slug is busy, not compacting" >&2; exit 3 ;;
+	typed) echo "$slug: input box has text, not typing over it" >&2; exit 4 ;;
+esac
+# A long line is taken by the input box as pasted text and "/compact" then stops being a command.
+# Keep the list short and point at files for detail.
+if [ "${#keep}" -gt 800 ]; then
+	echo "keep-list is ${#keep} characters (max 800); shorten it and point at a file" >&2; exit 5
+fi
+ctx=$(ck_ctx "$slug")
+ck_tmux "$slug" send-keys -t "$CK_SESSION" -l "/compact $keep"
+sleep 1
+ck_tmux "$slug" send-keys -t "$CK_SESSION" Enter
+ck_log "$slug compact sent (ctx ${ctx:-?}% before)"
