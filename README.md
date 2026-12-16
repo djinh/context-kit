@@ -47,6 +47,7 @@ flowchart LR
 |------|------|---------|
 | Rules | `rules/CONTEXT-RULES.md` | One page for each agent's CLAUDE.md |
 | Hooks | `hooks/` | SessionStart reminder, PreCompact record |
+| Discipline skill | `skills/context-discipline/SKILL.md` | The rules as a skill, for any agent (works without the scripts) |
 | Coordinator skill | `skills/coordinator/SKILL.md` | For the coordinator session only |
 | Scripts | `bin/` (helpers in `lib/`) | `compact-session`, `compact-boundary`, `compact-sweep`, `ctx-watch`, `statusline.sh`, `session-run` |
 | systemd examples | `systemd/` | Session unit, sweep service and timer |
@@ -69,7 +70,7 @@ or from a local clone: `/plugin marketplace add /path/to/context-kit`. The same 
 `claude plugin marketplace add djinh/context-kit && claude plugin install context-kit@context-kit`.
 To try it for one run without installing: `claude --plugin-dir /path/to/context-kit`.
 
-The plugin provides the hooks and the skill. The scripts in `bin/` still need the
+The plugin provides the hooks and the skills. The scripts in `bin/` still need the
 status line and, for the coordinator, the environment (below).
 
 ### Without the plugin
@@ -84,8 +85,8 @@ status line and, for the coordinator, the environment (below).
        "PreCompact": [{ "hooks": [{ "type": "command", "command": "/path/to/context-kit/hooks/pre-compact.sh" }] }]
    } }
    ```
-3. Copy `skills/coordinator/` to the coordinator's `~/.claude/skills/` (optional; it is a
-   reference page for the coordinator).
+3. Copy `skills/context-discipline/` to each agent's `~/.claude/skills/`, and `skills/coordinator/`
+   to the coordinator's (both optional; the second is a reference page for the coordinator).
 
 ### Status line (both ways)
 

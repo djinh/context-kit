@@ -8,6 +8,8 @@
 - Busy check: "Running N shell command" counts as a running turn.
 - `lib.sh` moved from `bin/` to `lib/`, so the plugin no longer offers it as a command; the
   scripts find it through symlinks too.
+- New `context-discipline` skill: the rules as a self-contained skill (notes-file template,
+  routine after compaction), usable by any agent that reads SKILL.md files.
 - New `tests/run.sh`: offline tests on fake tmux panes (no Claude Code, no login needed).
 - README: quick start, install from GitHub, stable status line path, tests.
 
