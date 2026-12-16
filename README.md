@@ -33,17 +33,27 @@ flowchart LR
   L -->|SessionStart hook: read NOTES.md first| A
 ```
 
+## Quick start
+
+- **One agent:** install the plugin (below) and paste `rules/CONTEXT-RULES.md` into its CLAUDE.md.
+  After every compaction or restart the agent is told to read its notes file first.
+- **Many agents:** do the same in every session, run each session in its own tmux socket, give
+  them the status line, and let one coordinator session run `compact-sweep` and `ctx-watch`
+  (or the systemd timer).
+
 ## What is in the box
 
 | Part | Path | Purpose |
 |------|------|---------|
 | Rules | `rules/CONTEXT-RULES.md` | One page for each agent's CLAUDE.md |
 | Hooks | `hooks/` | SessionStart reminder, PreCompact record |
+| Discipline skill | `skills/context-discipline/SKILL.md` | The rules as a skill, for any agent (works without the scripts) |
 | Coordinator skill | `skills/coordinator/SKILL.md` | For the coordinator session only |
-| Scripts | `bin/` | `compact-session`, `compact-boundary`, `compact-sweep`, `ctx-watch`, `statusline.sh`, `session-run` |
+| Scripts | `bin/` (helpers in `lib/`) | `compact-session`, `compact-boundary`, `compact-sweep`, `ctx-watch`, `statusline.sh`, `session-run` |
 | systemd examples | `systemd/` | Session unit, sweep service and timer |
+| Tests | `tests/run.sh` | Offline tests on fake tmux panes |
 
-Needs: bash, tmux, jq, GNU sed/grep. systemd is optional (cron or a loop works too).
+Needs: bash, tmux, jq, GNU sed/grep/readlink. systemd is optional (cron or a loop works too).
 
 ## Install
 
@@ -52,14 +62,15 @@ Needs: bash, tmux, jq, GNU sed/grep. systemd is optional (cron or a loop works t
 In each agent session (hooks) and in the coordinator (skill too):
 
 ```
-/plugin marketplace add /path/to/context-kit
+/plugin marketplace add djinh/context-kit
 /plugin install context-kit@context-kit
 ```
 
-or from a git remote: `/plugin marketplace add <owner>/<repo>`. To try it for one run
-without installing: `claude --plugin-dir /path/to/context-kit`.
+or from a local clone: `/plugin marketplace add /path/to/context-kit`. The same from a shell:
+`claude plugin marketplace add djinh/context-kit && claude plugin install context-kit@context-kit`.
+To try it for one run without installing: `claude --plugin-dir /path/to/context-kit`.
 
-The plugin provides the hooks and the skill. The scripts in `bin/` still need the
+The plugin provides the hooks and the skills. The scripts in `bin/` still need the
 status line and, for the coordinator, the environment (below).
 
 ### Without the plugin
@@ -74,8 +85,8 @@ status line and, for the coordinator, the environment (below).
        "PreCompact": [{ "hooks": [{ "type": "command", "command": "/path/to/context-kit/hooks/pre-compact.sh" }] }]
    } }
    ```
-3. Copy `skills/coordinator/` to the coordinator's `~/.claude/skills/` (optional; it is a
-   reference page for the coordinator).
+3. Copy `skills/context-discipline/` to each agent's `~/.claude/skills/`, and `skills/coordinator/`
+   to the coordinator's (both optional; the second is a reference page for the coordinator).
 
 ### Status line (both ways)
 
@@ -86,6 +97,8 @@ The scripts read `ctx NN%` from the pane, so every session needs a status line t
 ```
 
 It prints `<model> | <dir> | ctx 42%`. If you already have a status line, just include `ctx NN%`.
+Point it at a stable path (your clone, or a copy in `~/.claude/`), not at the plugin cache: the
+installed plugin lives under a versioned directory that changes with every update.
 (`used_percentage` is as Claude Code defines it for the status line input.)
 
 ### Running sessions under systemd + tmux (optional)
@@ -149,13 +162,21 @@ example a task-tracker MCP server: set `CONTEXT_KIT_TRACKER_HINT` to tell the ag
 - `/compact` is typed text: keep-lists are limited to 800 characters.
 - A compaction summary is still lossy. The kit makes the loss harmless only if agents really keep their notes current.
 - Hooks cannot make an agent read the notes file; they remind it.
-- Tested with tmux and bash on Linux. macOS needs GNU sed/grep or edits.
+- Tested with tmux 3.5 and bash 5 on Linux, Claude Code 2.1.348. macOS needs GNU sed/grep/readlink or edits.
 - Only for sessions you own: never use it to type into someone else's session.
 
 ## Development
 
-`shellcheck -x -P SCRIPTDIR bin/* hooks/*.sh` and `claude plugin validate .`. Try the scripts on a throwaway
-socket: `CONTEXT_KIT_SOCKET_PREFIX=test- tmux -L test-a new-session -d -s main 'your fake pane'`.
+```
+tests/run.sh                                        # about 20 s; needs tmux and jq, no Claude Code
+shellcheck -x -P SCRIPTDIR bin/* lib/lib.sh hooks/*.sh tests/run.sh
+claude plugin validate .
+```
+
+`tests/run.sh` starts its own tmux server in a temp directory with fake Claude Code screens
+(idle, dim and grey suggestions, typed text, spinners, dialogs), so it never touches real
+sessions. To try the scripts by hand, do the same: set `TMUX_TMPDIR` to an empty directory and
+`CONTEXT_KIT_SOCKET_PREFIX` to something of your own.
 
 ## License
 

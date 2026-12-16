@@ -6,9 +6,9 @@
 # Keep-list: $CONTEXT_KIT_KEEP_DIR/SLUG.txt, else _generic.txt, else a built-in generic text.
 # Exit: 0 done or below threshold, 1 stayed busy, 2 no ctx reading.
 set -uo pipefail
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib.sh
-. "$here/lib.sh"
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=../lib/lib.sh
+. "$here/../lib/lib.sh"
 slug=${1:?usage: compact-boundary SLUG [NOTE]}
 note=${2:-}
 tries=${CONTEXT_KIT_TRIES:-6}        # attempts while the session is busy

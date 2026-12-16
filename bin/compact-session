@@ -4,9 +4,9 @@
 # no turn running and an empty input box. A session cannot compact itself; a coordinator does it.
 # Exit: 0 sent, 2 no such session, 3 busy, 4 text in the input box, 5 keep-list too long.
 set -euo pipefail
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib.sh
-. "$here/lib.sh"
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=../lib/lib.sh
+. "$here/../lib/lib.sh"
 slug=${1:?usage: compact-session SLUG [KEEP-INSTRUCTIONS]}
 keep=${2:-}
 

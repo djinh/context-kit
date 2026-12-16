@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# tests/run.sh: offline tests for context-kit. Needs bash, tmux, jq.
+# Runs everything on a private tmux server directory (TMUX_TMPDIR in a temp dir) with its own
+# socket prefix, so it never sees or touches real sessions. Fake panes draw Claude Code-like
+# screens; no Claude Code and no login are needed. Takes about a minute.
+set -u
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+export TMUX_TMPDIR=$tmp/tmux LC_ALL=C.UTF-8
+mkdir -p "$TMUX_TMPDIR"
+export CONTEXT_KIT_SOCKET_PREFIX=ckt- CONTEXT_KIT_LOG_DIR=$tmp/log CONTEXT_KIT_KEEP_DIR=$tmp/keep
+unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN TMUX
+pass=0 fail=0
+cleanup() {
+	for s in "$TMUX_TMPDIR"/tmux-*/ckt-*; do [ -S "$s" ] && tmux -S "$s" kill-server 2>/dev/null; done
+	rm -rf "$tmp"
+}
+trap cleanup EXIT
+ok()  { pass=$((pass + 1)); printf 'ok    %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL  %s: %s\n' "$1" "$2"; }
+nofile() { if [ -e "$2" ]; then bad "$1" "pane received input"; else ok "$1"; fi; }
+check() { # check NAME EXPECTED ACTUAL
+	if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$2', got '$3'"; fi
+}
+
+# fake pane: draws SCREEN (printf %b escapes), then reads lines into $tmp/recv-SLUG.
+# A line starting with /compact redraws "Compacting conversation", then the screen with ctx 8%.
+cat > "$tmp/fake.sh" <<'EOF'
+#!/usr/bin/env bash
+slug=$1 screen=$2 recv=$3
+stty -echo 2>/dev/null
+draw() { clear; printf '%b' "$1"; }
+draw "$screen"
+while IFS= read -r line; do
+	printf '%s\n' "$line" >> "$recv"
+	case $line in /compact*)
+		draw '\n✻ Compacting conversation… (2s)\n'; sleep 3
+		draw "${screen//ctx 45%/ctx 8%}" ;;
+	esac
+done
+EOF
+chmod +x "$tmp/fake.sh"
+nb=$'\xc2\xa0'
+status='\n  Opus | work | ctx 45%\n'
+# start the pane with the screen passed through the environment (keeps escapes intact)
+pane() {
+	CK_SCREEN=$2 tmux -L "ckt-$1" -f /dev/null new-session -d -s main -x 120 -y 30 \
+		-e "CK_SCREEN=$2" "$tmp/fake.sh '$1' \"\$CK_SCREEN\" '$tmp/recv-$1'"
+}
+. "$root/lib/lib.sh"
+
+# --- 1. idle / typed / busy detection --------------------------------------------------------
+pane idle      "● Done.\n\n❯ $nb\n$status"
+pane dim       "● Done.\n\n❯ \e[2mtry: run the tests\e[0m\n$status"
+pane grey      "● Done.\n\n❯ $nb\e[38;5;240mtry: run the tests\e[39m\n$status"
+pane typed     "● Done.\n\n❯ hello there\n$status"
+pane typedgrey "● Done.\n\n❯ fix the \e[38;5;240mtests please\e[39m\n$status"
+pane greymixed "● Done.\n\n❯ \e[38;5;240mtry \e[1mthis\e[22m now\e[39m\n$status"
+pane spinner   "✻ Leavening… (12s · ↓ 1.2k tokens · esc to interrupt)\n\n❯ $nb\n$status"
+pane spinner2  "✻ Leavening… (3m 12s · ↓ 20.9k tokens)\n\n❯ $nb\n$status"
+pane shell     "Running 1 shell command…\n\n❯ $nb\n$status"
+pane dialog    "Do you want to proceed?\n  1. Yes\n  2. No\n$status"
+sleep 1
+check "state idle (empty prompt, no-break space)" idle "$(ck_state idle)"
+check "state idle (dim suggestion)"               idle "$(ck_state dim)"
+check "state idle (grey suggestion)"              idle "$(ck_state grey)"
+check "state typed"                               typed "$(ck_state typed)"
+check "state typed (typed text + grey suggestion)" typed "$(ck_state typedgrey)"
+check "state typed (grey span with other escapes: fail safe)" typed "$(ck_state greymixed)"
+check "state busy (spinner, esc to interrupt)"    busy "$(ck_state spinner)"
+check "state busy (spinner with time)"            busy "$(ck_state spinner2)"
+check "state busy (Running 1 shell command)"      busy "$(ck_state shell)"
+check "state busy (dialog, no prompt)"            busy "$(ck_state dialog)"
+check "state gone"                                gone "$(ck_state nosuch)"
+check "ctx reading"                               45 "$(ck_ctx idle)"
+
+# --- 2. compact-session guards --------------------------------------------------------------
+"$root/bin/compact-session" typed "Keep: x" >/dev/null 2>&1; check "compact-session refuses typed text (exit 4)" 4 $?
+"$root/bin/compact-session" spinner "Keep: x" >/dev/null 2>&1; check "compact-session refuses busy (exit 3)" 3 $?
+"$root/bin/compact-session" nosuch "Keep: x" >/dev/null 2>&1; check "compact-session no session (exit 2)" 2 $?
+"$root/bin/compact-session" idle "$(printf 'x%.0s' $(seq 801))" >/dev/null 2>&1; check "compact-session long keep-list (exit 5)" 5 $?
+nofile "nothing typed into refused panes" "$tmp/recv-typed"
+
+# --- 3. sweep discovery, skip and dry run; ctx-watch ------------------------------------------
+out=$(CONTEXT_KIT_DRY_RUN=1 CONTEXT_KIT_SKIP="dim" "$root/bin/compact-sweep")
+case $out in *"idle: ctx 45%, idle, would compact"*) ok "sweep dry run finds idle session" ;; *) bad "sweep dry run" "$out" ;; esac
+case $out in *"grey: ctx 45%, idle, would compact"*) ok "sweep treats grey suggestion as idle" ;; *) bad "sweep grey" "$out" ;; esac
+case $out in *"typed: ctx 45%, typed, skipped"*) ok "sweep skips typed session" ;; *) bad "sweep typed" "$out" ;; esac
+case $out in *"dim:"*) bad "sweep CONTEXT_KIT_SKIP" "$out" ;; *) ok "sweep honours CONTEXT_KIT_SKIP" ;; esac
+CONTEXT_KIT_WARN_CTX=40 "$root/bin/ctx-watch" >/dev/null; check "ctx-watch exit 1 over threshold" 1 $?
+"$root/bin/ctx-watch" >/dev/null; check "ctx-watch exit 0 under threshold" 0 $?
+nofile "dry run types nothing" "$tmp/recv-idle"
+
+# --- 4. compact-boundary end to end on a fake pane ---------------------------------------------
+mkdir -p "$CONTEXT_KIT_KEEP_DIR"; echo "Keep: the test task." > "$CONTEXT_KIT_KEEP_DIR/idle.txt"
+CONTEXT_KIT_MIN_CTX=50 "$root/bin/compact-boundary" grey "n1" >/dev/null; check "boundary below threshold exits 0" 0 $?
+nofile "boundary below threshold types nothing" "$tmp/recv-grey"
+out=$("$root/bin/compact-boundary" idle "unit test" 2>&1); rc=$?
+check "boundary exit 0" 0 $rc
+check "boundary typed /compact with keep-list and note" "/compact Keep: the test task. Note: unit test" "$(cat "$tmp/recv-idle" 2>/dev/null)"
+case $out in *"compaction done: 45% -> 8%"*) ok "boundary logs ctx before and after" ;; *) bad "boundary log" "$out" ;; esac
+CONTEXT_KIT_TRIES=2 CONTEXT_KIT_RETRY_SLEEP=1 "$root/bin/compact-boundary" spinner >/dev/null 2>&1; check "boundary gives up on busy session (exit 1)" 1 $?
+
+# --- 5. hooks ------------------------------------------------------------------------------
+export CONTEXT_KIT_STATE_DIR=$tmp/state
+mkdir -p "$tmp/w" && cd "$tmp/w" || exit 1
+out=$(echo '{"session_id":"abc/1","trigger":"auto"}' | "$root/hooks/pre-compact.sh"); check "pre-compact exit 0" 0 $?
+case $out in *"notes file (NOTES.md)"*) ok "pre-compact prints summary instructions" ;; *) bad "pre-compact stdout" "$out" ;; esac
+if [ -s "$tmp/state/last-compaction-abc_1" ]; then ok "pre-compact writes marker (safe id)"; else bad "pre-compact marker" "missing"; fi
+out=$(echo '{"session_id":"abc/1","source":"compact"}' | "$root/hooks/session-start.sh")
+case $out in *"just compacted"*"Compaction record:"*"(auto)"*"does not exist yet"*) ok "session-start after compact" ;; *) bad "session-start compact" "$out" ;; esac
+echo notes > NOTES.md
+out=$(echo '{"session_id":"x","source":"resume"}' | CONTEXT_KIT_TRACKER_HINT="call my-items" CONTEXT_KIT_TRACKER_CMD="echo W-1 do it" "$root/hooks/session-start.sh")
+case $out in *"resumed"*"Read your notes file first: NOTES.md"*"Then: call my-items"*"W-1 do it"*) ok "session-start resume with tracker" ;; *) bad "session-start resume" "$out" ;; esac
+out=$(echo 'not json' | "$root/hooks/session-start.sh"); check "session-start survives bad input" 0 $?
+cd "$root" || exit 1
+
+# --- 6. status line --------------------------------------------------------------------------
+out=$(echo '{"model":{"display_name":"Opus"},"workspace":{"current_dir":"/a/b/proj"},"context_window":{"used_percentage":42.7}}' | "$root/bin/statusline.sh")
+check "statusline" "Opus | proj | ctx 42%" "$out"
+out=$(echo '{"model":{"display_name":"Opus"},"cwd":"/x","context_window":{"used_percentage":null}}' | "$root/bin/statusline.sh")
+check "statusline before first reading" "Opus | x | ctx ?" "$out"
+
+# --- 7. session-run with a fake claude --------------------------------------------------------
+mkdir -p "$tmp/fakebin" "$tmp/sessions" "$tmp/proj" "$tmp/cfg"
+printf '#!/bin/sh\necho "$@"\n' > "$tmp/fakebin/claude"; chmod +x "$tmp/fakebin/claude"
+id=11111111-2222-4333-8444-555555555555
+printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--permission-mode acceptEdits"\n' "$tmp/proj" "$id" > "$tmp/sessions/w1.env"
+run() { PATH=$tmp/fakebin:$PATH CONTEXT_KIT_SESSION_DIR=$tmp/sessions CLAUDE_CONFIG_DIR=$tmp/cfg "$root/bin/session-run" "$@"; }
+check "session-run first start" "--session-id $id --name w1 --model opus --permission-mode acceptEdits" "$(run w1)"
+proj=$tmp/cfg/projects/$(printf '%s' "$tmp/proj" | tr '/.' '--'); mkdir -p "$proj"; : > "$proj/$id.jsonl"
+check "session-run resume" "--resume $id --name w1 --model opus --permission-mode acceptEdits" "$(run w1)"
+run nosuch >/dev/null 2>&1; check "session-run missing env file (exit 1)" 1 $?
+
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

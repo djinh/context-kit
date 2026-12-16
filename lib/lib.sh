@@ -33,18 +33,21 @@ ck_tmux() { local slug=$1; shift; $CK_TMUX -L "$CK_PREFIX$slug" "$@"; }
 # Visible pane text, colours kept (-e) so dim ghost text can be recognised.
 ck_pane_raw() { ck_tmux "$1" capture-pane -e -p -t "$CK_SESSION" 2>/dev/null; }
 
-# Pane text with ghost text (dim, ESC[2m) and all other escapes removed, no-break spaces
-# turned into spaces. Claude Code shows a dim suggestion after the prompt; it is not typed text.
+# Pane text with ghost text and all other escapes removed, no-break spaces turned into spaces.
+# Claude Code draws a suggestion after the prompt; it is not typed text. Older versions draw it
+# dim (ESC[2m ... ESC[0m or ESC[22m), newer ones grey (ESC[38;5;240m ... ESC[39m). A grey span is
+# dropped only when no other escape sits inside it, so typed text next to a suggestion is kept
+# and the input box then counts as not empty (fail safe).
 ck_pane() {
 	ck_pane_raw "$1" |
-		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
+		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[38;5;240m[^\x1b]*\x1b\\[39m//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
 }
 
 # ck_ctx SLUG: prints the integer from the last "ctx NN%" in the pane, or nothing.
 ck_ctx() { ck_pane "$1" | grep -Eo 'ctx [0-9]+%' | tail -1 | tr -dc '0-9'; }
 
 # ck_state SLUG: prints one of  busy | typed | idle | gone
-#   busy  a turn is running (spinner line or "esc to interrupt")
+#   busy  a turn is running (spinner line, "esc to interrupt" or "Running N shell command")
 #   typed the input box holds text (the human's or another agent's); never type over it
 #   idle  empty input box, no turn running
 ck_state() {
@@ -52,7 +55,7 @@ ck_state() {
 	ck_tmux "$1" has-session -t "$CK_SESSION" 2>/dev/null || { echo gone; return; }
 	pane=$(ck_pane "$1")
 	tail=$(printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -12)
-	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt'; then echo busy; return; fi
+	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then echo busy; return; fi
 	if printf '%s\n' "$tail" | grep -Eq "^${CK_PROMPT}[[:space:]]*$"; then echo idle; return; fi
 	if printf '%s\n' "$tail" | grep -q "^${CK_PROMPT}"; then echo typed; return; fi
 	echo busy   # no prompt visible (dialog, startup, mid-redraw): treat as not safe
