@@ -51,9 +51,9 @@ Update a worker's keep-list when its job changes.
 ## Never type over someone's text
 
 Before typing into a pane, make sure the input box is empty. The scripts check this and
-refuse (exit 4, or `typed` in the sweep). Do not work around it. Dim grey text after the
+refuse (exit 4, or `typed` in the sweep). Do not work around it. Dim or grey text after the
 prompt is a Claude Code suggestion, not typed text; the scripts ignore it
-(`tmux capture-pane -e` shows it as an ESC[2m span). A session at a permission prompt or dialog
+(`tmux capture-pane -e` shows it as an ESC[2m or ESC[38;5;240m span). A session at a permission prompt or dialog
 counts as busy: leave it alone.
 
 ## After compaction

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Input-box check: also ignore Claude Code's grey prompt suggestion (ESC[38;5;240m ... ESC[39m),
+  drawn by newer versions instead of dim text. Before, a session showing a suggestion counted as
+  "typed" and was never compacted. A grey span that holds other escapes is kept (fail safe).
+- Busy check: "Running N shell command" counts as a running turn.
+- `lib.sh` moved from `bin/` to `lib/`, so the plugin no longer offers it as a command; the
+  scripts find it through symlinks too.
+- New `tests/run.sh`: offline tests on fake tmux panes (no Claude Code, no login needed).
+- README: quick start, install from GitHub, stable status line path, tests.
+
 ## 0.1.0
 
 - Rules page for agents' CLAUDE.md (`rules/CONTEXT-RULES.md`).

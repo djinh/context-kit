@@ -5,9 +5,9 @@
 # Never touches sessions in CONTEXT_KIT_SKIP, sessions with typed text, or busy sessions.
 # Meant to run periodically (see systemd/). Set CONTEXT_KIT_DRY_RUN=1 to only print what it would do.
 set -uo pipefail
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib.sh
-. "$here/lib.sh"
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=../lib/lib.sh
+. "$here/../lib/lib.sh"
 skip=" ${CONTEXT_KIT_SKIP:-} "
 for slug in $(ck_sessions); do
 	case "$skip" in *" $slug "*) continue ;; esac

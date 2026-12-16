@@ -5,9 +5,9 @@
 # A session this full should be compacted at its next clean point (compact-boundary).
 # With -a, print every session with its ctx and state.
 set -uo pipefail
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib.sh
-. "$here/lib.sh"
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=../lib/lib.sh
+. "$here/../lib/lib.sh"
 all=0; [ "${1:-}" = "-a" ] && all=1
 hit=0
 for slug in $(ck_sessions); do
