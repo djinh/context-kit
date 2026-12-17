@@ -4,6 +4,12 @@
 # Exit 1 if there is any such line, so a timer or the coordinator can alert on it.
 # A session this full should be compacted at its next clean point (compact-boundary).
 # With -a, print every session with its ctx and state.
+case ${1:-} in
+-h | --help)
+	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+	exit 0
+	;;
+esac
 set -uo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh

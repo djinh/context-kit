@@ -132,5 +132,14 @@ proj=$tmp/cfg/projects/$(printf '%s' "$tmp/proj" | tr '/.' '--'); mkdir -p "$pro
 check "session-run resume" "--resume $id --name w1 --model opus --permission-mode acceptEdits" "$(run w1)"
 run nosuch >/dev/null 2>&1; check "session-run missing env file (exit 1)" 1 $?
 
+# --- 8. --help -------------------------------------------------------------------------------
+for s in compact-boundary compact-session compact-sweep ctx-watch session-run; do
+	out=$("$root/bin/$s" --help); rc=$?
+	case $rc:$out in
+	0:*"$s"*) ok "$s --help exits 0 and names the script" ;;
+	*) bad "$s --help" "exit $rc: $out" ;;
+	esac
+done
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
