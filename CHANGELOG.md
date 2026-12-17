@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `-h` / `--help` on `compact-boundary`, `compact-session`, `compact-sweep`, `ctx-watch` and
+  `session-run` prints the script's header comment and exits 0.
+
 ## 0.2.0
 
 - Input-box check: also ignore Claude Code's grey prompt suggestion (ESC[38;5;240m ... ESC[39m),

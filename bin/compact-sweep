@@ -4,6 +4,12 @@
 # if it is idle with an empty input box and ctx >= CONTEXT_KIT_MIN_CTX, run compact-boundary.
 # Never touches sessions in CONTEXT_KIT_SKIP, sessions with typed text, or busy sessions.
 # Meant to run periodically (see systemd/). Set CONTEXT_KIT_DRY_RUN=1 to only print what it would do.
+case ${1:-} in
+-h | --help)
+	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+	exit 0
+	;;
+esac
 set -uo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh

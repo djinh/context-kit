@@ -5,6 +5,12 @@
 # compaction to finish and logs ctx before and after.
 # Keep-list: $CONTEXT_KIT_KEEP_DIR/SLUG.txt, else _generic.txt, else a built-in generic text.
 # Exit: 0 done or below threshold, 1 stayed busy, 2 no ctx reading.
+case ${1:-} in
+-h | --help)
+	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+	exit 0
+	;;
+esac
 set -uo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh

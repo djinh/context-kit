@@ -7,6 +7,12 @@
 #   MODEL=  EXTRA_ARGS=             optional (EXTRA_ARGS is split on spaces, e.g. "--permission-mode acceptEdits")
 # First start: claude --session-id ID. Later starts: claude --resume ID.
 # After resuming, the SessionStart hook (if the plugin is installed) tells the agent to read its notes.
+case ${1:-} in
+-h | --help)
+	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+	exit 0
+	;;
+esac
 set -u
 slug=${1:?usage: session-run SLUG}
 base=${CONTEXT_KIT_SESSION_DIR:-$HOME/.config/context-kit/sessions}
