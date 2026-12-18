@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `session-run` no longer expands glob characters in `EXTRA_ARGS`.
+
 - `session-run` rejects an empty `DIR` in the env file.
 
 - `session-run` accepts uppercase UUIDs and rejects malformed session IDs.
