@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+
+- `session-run` rejects an empty `DIR` in the env file.
+
 - `session-run` accepts uppercase UUIDs and rejects malformed session IDs.
 
 - `-h` / `--help` on `compact-boundary`, `compact-session`, `compact-sweep`, `ctx-watch` and
