@@ -69,6 +69,11 @@ pane dotidle "● Done.\n\n. \n$status"
 pane dottyped "● Done.\n\n. hello\n$status"
 pane multiline "● Done.\n\n❯ $nb\n$status"
 pane ctrlchars "● Done.\n\n❯ $nb\n$status"
+pane boxtyped  "● Done.\n\n────────\n❯ $nb\n  second line\n────────\n$status"
+pane boxidle   "● Done.\n\n────────\n❯ $nb\n────────\n$status"
+pane twopane   "● Done.\n\n❯ $nb\n$status"
+tmux -L "ckt-twopane" split-window -t "=main:" \
+	-e 'CK_SCREEN=$ ls\n❯ \n' "$tmp/fake.sh 'twopane2' \"\$CK_SCREEN\" '$tmp/recv-twopane2'"
 sleep 1
 check "state idle (empty prompt, no-break space)" idle "$(ck_state idle)"
 check "state idle (dim suggestion)"               idle "$(ck_state dim)"
@@ -90,6 +95,11 @@ check "ctx reading missing exits 0"               0 "$rc"
 check "ctx reading missing is empty"              "" "$out"
 check "state idle (prompt char . is literal)" idle "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dotidle)"
 check "state typed (prompt char . is literal)" typed "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dottyped)"
+check "state typed (empty first line in input box)" typed "$(ck_state boxtyped)"
+check "state idle (empty input box between rules)"  idle "$(ck_state boxidle)"
+out=$(set -euo pipefail; ck_pane_id nosuch); rc=$?
+check "ck_pane_id missing session is empty" "" "$out"
+if [ "$rc" -ne 0 ]; then ok "ck_pane_id missing session returns non-zero"; else bad "ck_pane_id missing session returns non-zero" "expected non-zero, got 0"; fi
 
 # --- 2. compact-session guards --------------------------------------------------------------
 "$root/bin/compact-session" typed "Keep: x" >/dev/null 2>&1; check "compact-session refuses typed text (exit 4)" 4 $?
@@ -114,6 +124,20 @@ check "compact-session sends multiline keep-list on one line" "/compact Keep: a 
 "$root/bin/compact-session" ctrlchars "$(printf 'Keep: a\tb\rc\033d')" >/dev/null 2>&1; check "compact-session control characters keep-list (exit 0)" 0 $?
 sleep 1
 check "compact-session sends control-character keep-list on one line" "/compact Keep: a b c d" "$(cat "$tmp/recv-ctrlchars" 2>/dev/null)"
+"$root/bin/compact-session" boxtyped "Keep: x" >/dev/null 2>&1; check "compact-session refuses multiline typed text (exit 4)" 4 $?
+nofile "nothing typed into boxtyped pane" "$tmp/recv-boxtyped"
+twopane_first=$(ck_pane_id twopane)
+twopane_active=$(ck_tmux twopane display-message -p -t "=main:" '#{pane_id}')
+if [ -n "$twopane_first" ] && [ -n "$twopane_active" ] && [ "$twopane_first" != "$twopane_active" ]; then
+	ok "ck_pane_id picks first pane, not active pane"
+else
+	bad "ck_pane_id picks first pane, not active pane" "first='$twopane_first' active='$twopane_active'"
+fi
+check "ctx reading uses first pane on two-pane session" 45 "$(ck_ctx twopane)"
+"$root/bin/compact-session" twopane "Keep: x" >/dev/null 2>&1; check "compact-session on two-pane session (exit 0)" 0 $?
+sleep 1
+check "compact-session sent /compact to first pane" "/compact Keep: x" "$(cat "$tmp/recv-twopane" 2>/dev/null)"
+nofile "nothing typed into active split pane" "$tmp/recv-twopane2"
 
 # --- 3. sweep discovery, skip and dry run; ctx-watch ------------------------------------------
 out=$(CONTEXT_KIT_DRY_RUN=1 CONTEXT_KIT_SKIP="dim" "$root/bin/compact-sweep")

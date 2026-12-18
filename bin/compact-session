@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # compact-session SLUG [KEEP-INSTRUCTIONS]
-# Type "/compact <keep-instructions>" into a session's tmux pane, but only when it is safe:
+# Type "/compact <keep-instructions>" into a session's first-created tmux pane, but only when it is safe:
 # no turn running and an empty input box. A session cannot compact itself; a coordinator does it.
 # Exit: 0 sent, 2 no such session, 3 busy, 4 text in the input box, 5 keep-list too long.
 # Control characters (newlines, tabs, ESC, ...) in keep instructions are sent as spaces.
@@ -18,7 +18,7 @@ slug=${1:?usage: compact-session SLUG [KEEP-INSTRUCTIONS]}
 keep=${2:-}
 keep=${keep//[[:cntrl:]]/ }
 
-pane=$(ck_tmux "$slug" display-message -p -t "=$CK_SESSION:" '#{pane_id}' 2>/dev/null) || pane=
+pane=$(ck_pane_id "$slug") || pane=
 if [ -z "$pane" ]; then echo "$slug: no tmux session" >&2; exit 2; fi
 
 state=$(ck_state "$slug" "$pane")

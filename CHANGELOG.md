@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `lib.sh` and `compact-session`: add `ck_pane_id` to target a session's first-created pane
+  rather than the active pane, and treat non-blank lines between the last prompt line and the
+  bottom input-box rule (`─`) in `ck_state` as `typed`.
+
 - `compact-session` sends control characters in keep instructions as spaces.
 
 - `ck_state` treats regex metacharacters in `CONTEXT_KIT_PROMPT_CHAR` literally.
