@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `compact-session` sends control characters in keep instructions as spaces.
+
 - `ck_state` treats regex metacharacters in `CONTEXT_KIT_PROMPT_CHAR` literally.
 
 - `compact-session` sends newlines in keep instructions as spaces.

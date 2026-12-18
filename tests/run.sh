@@ -68,6 +68,7 @@ pane logfail  "● Done.\n\n❯ $nb\n$status"
 pane dotidle "● Done.\n\n. \n$status"
 pane dottyped "● Done.\n\n. hello\n$status"
 pane multiline "● Done.\n\n❯ $nb\n$status"
+pane ctrlchars "● Done.\n\n❯ $nb\n$status"
 sleep 1
 check "state idle (empty prompt, no-break space)" idle "$(ck_state idle)"
 check "state idle (dim suggestion)"               idle "$(ck_state dim)"
@@ -110,6 +111,9 @@ check "compact-session with log failure sent /compact once" "/compact Keep: x" "
 "$root/bin/compact-session" multiline "$(printf 'Keep: a\nb')" >/dev/null 2>&1; check "compact-session multiline keep-list (exit 0)" 0 $?
 sleep 1
 check "compact-session sends multiline keep-list on one line" "/compact Keep: a b" "$(cat "$tmp/recv-multiline" 2>/dev/null)"
+"$root/bin/compact-session" ctrlchars "$(printf 'Keep: a\tb\rc\033d')" >/dev/null 2>&1; check "compact-session control characters keep-list (exit 0)" 0 $?
+sleep 1
+check "compact-session sends control-character keep-list on one line" "/compact Keep: a b c d" "$(cat "$tmp/recv-ctrlchars" 2>/dev/null)"
 
 # --- 3. sweep discovery, skip and dry run; ctx-watch ------------------------------------------
 out=$(CONTEXT_KIT_DRY_RUN=1 CONTEXT_KIT_SKIP="dim" "$root/bin/compact-sweep")
