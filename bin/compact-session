@@ -34,4 +34,4 @@ ctx=$(ck_ctx "$slug" "$pane")
 ck_tmux "$slug" send-keys -t "$pane" -l "/compact $keep"
 sleep 1
 ck_tmux "$slug" send-keys -t "$pane" Enter
-ck_log "$slug compact sent (ctx ${ctx:-?}% before)"
+ck_log "$slug compact sent (ctx ${ctx:-?}% before)" || echo "compact-session: could not write the log in $CK_LOG_DIR" >&2
