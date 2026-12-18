@@ -32,8 +32,7 @@ fi
 cd -- "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
 args=()
 [ -n "$MODEL" ] && args+=(--model "$MODEL")
-# shellcheck disable=SC2206
-[ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
+[ -n "$EXTRA_ARGS" ] && { read -r -d '' -a extra <<< "$EXTRA_ARGS" || :; args+=("${extra[@]}"); }
 # Claude Code stores transcripts under ~/.claude/projects/<cwd with / and . replaced by ->/<id>.jsonl
 proj=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$PWD" | tr '/.' '--')
 if [ -f "$proj/$SESSION_ID.jsonl" ]; then
