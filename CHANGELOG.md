@@ -4,6 +4,8 @@
 
 - `compact-session` exits successfully after sending `/compact` even if it cannot write its log.
 
+- `compact-sweep` exits nonzero when any compaction fails.
+
 - `lib.sh` and `compact-session`: survive missing `ctx NN%` readings and blank or vanished panes
   under `set -euo pipefail`, use exact tmux session matching (`=session` / `=session:`) with a
   pane ID resolved once in `compact-session`, and classify idle vs. typed from the last prompt

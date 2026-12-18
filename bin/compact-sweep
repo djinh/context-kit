@@ -4,6 +4,7 @@
 # if it is idle with an empty input box and ctx >= CONTEXT_KIT_MIN_CTX, run compact-boundary.
 # Never touches sessions in CONTEXT_KIT_SKIP, sessions with typed text, or busy sessions.
 # Meant to run periodically (see systemd/). Set CONTEXT_KIT_DRY_RUN=1 to only print what it would do.
+# Exit: 0 when every compaction it started succeeded, 1 when any failed.
 case ${1:-} in
 -h | --help)
 	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -15,6 +16,7 @@ here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh
 . "$here/../lib/lib.sh"
 skip=" ${CONTEXT_KIT_SKIP:-} "
+failed=0
 for slug in $(ck_sessions); do
 	case "$skip" in *" $slug "*) continue ;; esac
 	ctx=$(ck_ctx "$slug")
@@ -24,4 +26,10 @@ for slug in $(ck_sessions); do
 	if [ "$state" != idle ]; then echo "$slug: ctx ${ctx}%, $state, skipped"; continue; fi
 	if [ -n "${CONTEXT_KIT_DRY_RUN:-}" ]; then echo "$slug: ctx ${ctx}%, idle, would compact"; continue; fi
 	"$here/compact-boundary" "$slug" "sweep ${ctx}%" 2>&1 | tail -1
+	rc=${PIPESTATUS[0]}
+	if [ "$rc" -ne 0 ]; then
+		printf '%s: compact-boundary failed (exit %s)\n' "$slug" "$rc"
+		failed=1
+	fi
 done
+exit "$failed"
