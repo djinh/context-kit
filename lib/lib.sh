@@ -31,7 +31,7 @@ ck_log() { mkdir -p "$CK_LOG_DIR"; printf '%s %s\n' "$(ck_now)" "$*" | tee -a "$
 ck_tmux() { local slug=$1; shift; $CK_TMUX -L "$CK_PREFIX$slug" "$@"; }
 
 # Visible pane text, colours kept (-e) so dim ghost text can be recognised.
-ck_pane_raw() { ck_tmux "$1" capture-pane -e -p -t "$CK_SESSION" 2>/dev/null; }
+ck_pane_raw() { ck_tmux "$1" capture-pane -e -p -t "${2:-=$CK_SESSION:}" 2>/dev/null; }
 
 # Pane text with ghost text and all other escapes removed, no-break spaces turned into spaces.
 # Claude Code draws a suggestion after the prompt; it is not typed text. Older versions draw it
@@ -39,26 +39,33 @@ ck_pane_raw() { ck_tmux "$1" capture-pane -e -p -t "$CK_SESSION" 2>/dev/null; }
 # dropped only when no other escape sits inside it, so typed text next to a suggestion is kept
 # and the input box then counts as not empty (fail safe).
 ck_pane() {
-	ck_pane_raw "$1" |
+	local raw
+	raw=$(ck_pane_raw "$@") || return
+	printf '%s\n' "$raw" |
 		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[38;5;240m[^\x1b]*\x1b\\[39m//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
 }
 
-# ck_ctx SLUG: prints the integer from the last "ctx NN%" in the pane, or nothing.
-ck_ctx() { ck_pane "$1" | grep -Eo 'ctx [0-9]+%' | tail -1 | tr -dc '0-9'; }
+# ck_ctx SLUG [PANE]: prints the integer from the last "ctx NN%" in the pane, or nothing.
+ck_ctx() { { ck_pane "$@" || true; } | { grep -Eo 'ctx [0-9]+%' || true; } | tail -1 | tr -dc '0-9'; }
 
-# ck_state SLUG: prints one of  busy | typed | idle | gone
-#   busy  a turn is running (spinner line, "esc to interrupt" or "Running N shell command")
-#   typed the input box holds text (the human's or another agent's); never type over it
-#   idle  empty input box, no turn running
+# ck_state SLUG [PANE]: prints one of  busy | typed | idle | gone
+#   busy  a turn is running (spinner line, "esc to interrupt" or "Running N shell command"),
+#         or the pane is blank / has no prompt visible
+#   typed the last prompt line holds text (the human's or another agent's); never type over it
+#   idle  empty last prompt line, no turn running
+#   gone  the session or pane does not exist
 ck_state() {
-	local pane tail
-	ck_tmux "$1" has-session -t "$CK_SESSION" 2>/dev/null || { echo gone; return; }
-	pane=$(ck_pane "$1")
-	tail=$(printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -12)
-	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then echo busy; return; fi
-	if printf '%s\n' "$tail" | grep -Eq "^${CK_PROMPT}[[:space:]]*$"; then echo idle; return; fi
-	if printf '%s\n' "$tail" | grep -q "^${CK_PROMPT}"; then echo typed; return; fi
-	echo busy   # no prompt visible (dialog, startup, mid-redraw): treat as not safe
+	local pane tail prompt
+	if [ -z "${2:-}" ]; then
+		ck_tmux "$1" has-session -t "=$CK_SESSION" 2>/dev/null || { echo gone; return 0; }
+	fi
+	pane=$(ck_pane "$@") || { echo gone; return 0; }
+	tail=$(printf '%s\n' "$pane" | { grep -v '^[[:space:]]*$' || true; } | tail -12)
+	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then echo busy; return 0; fi
+	prompt=$(printf '%s\n' "$tail" | { grep -E "^${CK_PROMPT}" || true; } | tail -1)
+	if [ -z "$prompt" ]; then echo busy; return 0; fi   # blank pane or no prompt visible (dialog, startup, mid-redraw)
+	if printf '%s\n' "$prompt" | grep -Eq "^${CK_PROMPT}[[:space:]]*$"; then echo idle; return 0; fi
+	echo typed
 }
 
 # ck_sessions: slugs to act on.
@@ -66,5 +73,5 @@ ck_sessions() {
 	if [ -n "${CONTEXT_KIT_SESSIONS:-}" ]; then printf "%s\n" "$CONTEXT_KIT_SESSIONS" | tr " " "\n"; return; fi
 	local d f; d=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
 	for f in "$d/$CK_PREFIX"*; do [ -S "$f" ] && basename "$f"; done | sed "s/^$CK_PREFIX//" |
-		while read -r s; do ck_tmux "$s" has-session -t "$CK_SESSION" 2>/dev/null && echo "$s"; done
+		while read -r s; do ck_tmux "$s" has-session -t "=$CK_SESSION" 2>/dev/null && echo "$s"; done
 }

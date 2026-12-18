@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `lib.sh` and `compact-session`: survive missing `ctx NN%` readings and blank or vanished panes
+  under `set -euo pipefail`, use exact tmux session matching (`=session` / `=session:`) with a
+  pane ID resolved once in `compact-session`, and classify idle vs. typed from the last prompt
+  line rather than any earlier empty prompt.
+
 - `session-run` no longer expands glob characters in `EXTRA_ARGS`.
 
 - `session-run` rejects an empty `DIR` in the env file.
