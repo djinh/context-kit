@@ -12,7 +12,7 @@ export CONTEXT_KIT_SOCKET_PREFIX=ckt- CONTEXT_KIT_LOG_DIR=$tmp/log CONTEXT_KIT_K
 unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN TMUX
 pass=0 fail=0
 cleanup() {
-	for s in "$TMUX_TMPDIR"/tmux-*/ckt-*; do [ -S "$s" ] && tmux -S "$s" kill-server 2>/dev/null; done
+	for s in "$TMUX_TMPDIR"/tmux-*/*; do [ -S "$s" ] && tmux -S "$s" kill-server 2>/dev/null; done
 	rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -137,6 +137,24 @@ EOF
 chmod +x "$tmp/fk/bin/compact-boundary"
 CONTEXT_KIT_MIN_CTX=20 CONTEXT_KIT_SESSIONS="idle grey" "$tmp/fk/bin/compact-sweep" >/dev/null 2>&1; check "sweep reports earlier compact-boundary failure" 1 $?
 CONTEXT_KIT_MIN_CTX=20 CONTEXT_KIT_SESSIONS="grey" "$tmp/fk/bin/compact-sweep" >/dev/null 2>&1; check "sweep succeeds when compaction succeeds" 0 $?
+
+# unusual slugs (spaces, glob chars) and regex metacharacters in socket prefix
+pane "a b*" "● Done.\n\n❯ $nb\n$status"
+tmux -L 'ck.t[1]-x' -f /dev/null new-session -d -s main "sleep 60"
+sleep 1
+mkdir -p "$tmp/glob"
+: > "$tmp/glob/bmatch"
+: > "$tmp/glob/a bmatch"
+out=$(cd "$tmp/glob" && CONTEXT_KIT_DRY_RUN=1 "$root/bin/compact-sweep")
+case $'\n'"$out" in *$'\n'"a b*: ctx 45%, idle, would compact"*) ok "sweep finds slug with space and glob char" ;; *) bad "sweep unusual slug" "$out" ;; esac
+case $out in *"bmatch"*) bad "sweep expanded glob in slug" "$out" ;; *) ok "sweep does not expand glob in slug" ;; esac
+out=$(cd "$tmp/glob" && CONTEXT_KIT_WARN_CTX=40 "$root/bin/ctx-watch")
+case $'\n'"$out" in *$'\n'"a b*: ctx 45% >= 40%, idle:"*) ok "ctx-watch finds slug with space and glob char" ;; *) bad "ctx-watch unusual slug" "$out" ;; esac
+case $out in *"bmatch"*) bad "ctx-watch expanded glob in slug" "$out" ;; *) ok "ctx-watch does not expand glob in slug" ;; esac
+check "ck_sessions strips regex metacharacters in prefix literally" "x" "$(CONTEXT_KIT_SOCKET_PREFIX='ck.t[1]-'; . "$root/lib/lib.sh"; ck_sessions)"
+tmux -L "ckt-a b*" kill-server 2>/dev/null
+tmux -L 'ck.t[1]-x' kill-server 2>/dev/null
+rm -rf "$tmp/glob"
 
 # --- 4. compact-boundary end to end on a fake pane ---------------------------------------------
 mkdir -p "$CONTEXT_KIT_KEEP_DIR"; echo "Keep: the test task." > "$CONTEXT_KIT_KEEP_DIR/idle.txt"
