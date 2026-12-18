@@ -23,6 +23,7 @@ CK_WARN=${CONTEXT_KIT_WARN_CTX:-70}
 CK_KEEP_DIR=${CONTEXT_KIT_KEEP_DIR:-$HOME/.config/context-kit/keep}
 CK_LOG_DIR=${CONTEXT_KIT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/context-kit}
 CK_PROMPT=${CONTEXT_KIT_PROMPT_CHAR:-❯}
+CK_PROMPT_RE=$(printf '%s' "$CK_PROMPT" | sed 's~[][\\.*^$+?(){}|]~\\&~g')
 
 ck_now() { date '+%F %T'; }
 ck_log() { mkdir -p "$CK_LOG_DIR"; printf '%s %s\n' "$(ck_now)" "$*" | tee -a "$CK_LOG_DIR/compact.log"; }
@@ -62,9 +63,9 @@ ck_state() {
 	pane=$(ck_pane "$@") || { echo gone; return 0; }
 	tail=$(printf '%s\n' "$pane" | { grep -v '^[[:space:]]*$' || true; } | tail -12)
 	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then echo busy; return 0; fi
-	prompt=$(printf '%s\n' "$tail" | { grep -E "^${CK_PROMPT}" || true; } | tail -1)
+	prompt=$(printf '%s\n' "$tail" | { grep -E "^${CK_PROMPT_RE}" || true; } | tail -1)
 	if [ -z "$prompt" ]; then echo busy; return 0; fi   # blank pane or no prompt visible (dialog, startup, mid-redraw)
-	if printf '%s\n' "$prompt" | grep -Eq "^${CK_PROMPT}[[:space:]]*$"; then echo idle; return 0; fi
+	if printf '%s\n' "$prompt" | grep -Eq "^${CK_PROMPT_RE}[[:space:]]*$"; then echo idle; return 0; fi
 	echo typed
 }
 

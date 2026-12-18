@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ck_state` treats regex metacharacters in `CONTEXT_KIT_PROMPT_CHAR` literally.
+
 - `session-start` removes the compaction marker after reporting it.
 
 - `compact-session` exits successfully after sending `/compact` even if it cannot write its log.

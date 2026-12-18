@@ -65,6 +65,8 @@ pane noctx     "● Done.\n\n❯ $nb\n\n  Opus | work\n"
 pane blank     ""
 pane prefix    "● Done.\n\n❯ $nb\n$status" main-shell
 pane logfail  "● Done.\n\n❯ $nb\n$status"
+pane dotidle "● Done.\n\n. \n$status"
+pane dottyped "● Done.\n\n. hello\n$status"
 sleep 1
 check "state idle (empty prompt, no-break space)" idle "$(ck_state idle)"
 check "state idle (dim suggestion)"               idle "$(ck_state dim)"
@@ -84,6 +86,8 @@ check "state gone (exact session match, not main-shell)" gone "$(ck_state prefix
 out=$(set -euo pipefail; ck_ctx noctx); rc=$?
 check "ctx reading missing exits 0"               0 "$rc"
 check "ctx reading missing is empty"              "" "$out"
+check "state idle (prompt char . is literal)" idle "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dotidle)"
+check "state typed (prompt char . is literal)" typed "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dottyped)"
 
 # --- 2. compact-session guards --------------------------------------------------------------
 "$root/bin/compact-session" typed "Keep: x" >/dev/null 2>&1; check "compact-session refuses typed text (exit 4)" 4 $?
