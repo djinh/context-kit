@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `lib.sh` and `compact-session`: add `ck_pane_id` to target a session's first-created pane
+  rather than the active pane, and treat non-blank lines between the last prompt line and the
+  bottom input-box rule (`─`) in `ck_state` as `typed`.
+
 - `ck_sessions`, `compact-sweep` and `ctx-watch` handle session slugs containing spaces or glob
   characters without splitting or expanding them, and strip `CONTEXT_KIT_SOCKET_PREFIX` literally.
 
