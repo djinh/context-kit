@@ -36,7 +36,7 @@ ck_tmux() { local slug=$1; shift; $CK_TMUX -L "$CK_PREFIX$slug" "$@"; }
 # session-run starts Claude in the session's first pane; later splits or windows are ignored.
 ck_pane_id() {
 	local panes id
-	panes=$(ck_tmux "$1" list-panes -s -t "=$CK_SESSION" -F '#{pane_id}' 2>/dev/null) || return 1
+	panes=$(ck_tmux "$1" list-panes -s -t "=$CK_SESSION:" -F '#{pane_id}' 2>/dev/null) || return 1
 	id=$(printf '%s\n' "$panes" | sed -En 's/^%([0-9]+)$/\1/p' | sort -n | sed -n '1p')
 	[ -n "$id" ] || return 1
 	printf '%%%s\n' "$id"
