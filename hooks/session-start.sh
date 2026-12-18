@@ -16,7 +16,10 @@ case $source_kind in
 	*)       echo "A new session started." ;;
 esac
 
-if [ "$source_kind" = compact ] && [ -s "$marker" ]; then echo "Compaction record: $(cat "$marker")"; fi
+if [ "$source_kind" = compact ] && [ -s "$marker" ]; then
+	echo "Compaction record: $(cat "$marker")"
+	rm -f "$marker" 2>/dev/null || true
+fi
 
 if [ -f "$NOTES" ]; then
 	echo "Read your notes file first: $NOTES (standing rules, current state, open items, decisions)."
