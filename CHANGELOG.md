@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `compact-sweep` exits nonzero when any compaction fails.
+
 - `session-run` no longer expands glob characters in `EXTRA_ARGS`.
 
 - `session-run` rejects an empty `DIR` in the env file.

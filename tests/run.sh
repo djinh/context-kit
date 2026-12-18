@@ -91,6 +91,19 @@ CONTEXT_KIT_WARN_CTX=40 "$root/bin/ctx-watch" >/dev/null; check "ctx-watch exit 
 "$root/bin/ctx-watch" >/dev/null; check "ctx-watch exit 0 under threshold" 0 $?
 nofile "dry run types nothing" "$tmp/recv-idle"
 
+# compact-boundary failure in an earlier session must fail the whole sweep.
+mkdir -p "$tmp/fk/bin"
+cp "$root/bin/compact-sweep" "$tmp/fk/bin/compact-sweep"
+ln -s "$root/lib" "$tmp/fk/lib"
+cat > "$tmp/fk/bin/compact-boundary" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = idle ] && exit 1
+exit 0
+EOF
+chmod +x "$tmp/fk/bin/compact-boundary"
+CONTEXT_KIT_MIN_CTX=20 CONTEXT_KIT_SESSIONS="idle grey" "$tmp/fk/bin/compact-sweep" >/dev/null 2>&1; check "sweep reports earlier compact-boundary failure" 1 $?
+CONTEXT_KIT_MIN_CTX=20 CONTEXT_KIT_SESSIONS="grey" "$tmp/fk/bin/compact-sweep" >/dev/null 2>&1; check "sweep succeeds when compaction succeeds" 0 $?
+
 # --- 4. compact-boundary end to end on a fake pane ---------------------------------------------
 mkdir -p "$CONTEXT_KIT_KEEP_DIR"; echo "Keep: the test task." > "$CONTEXT_KIT_KEEP_DIR/idle.txt"
 CONTEXT_KIT_MIN_CTX=50 "$root/bin/compact-boundary" grey "n1" >/dev/null; check "boundary below threshold exits 0" 0 $?
