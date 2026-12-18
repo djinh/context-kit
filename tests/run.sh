@@ -88,7 +88,9 @@ check "state gone (exact session match, not main-shell)" gone "$(ck_state prefix
 out=$(set -euo pipefail; ck_ctx noctx); rc=$?
 check "ctx reading missing exits 0"               0 "$rc"
 check "ctx reading missing is empty"              "" "$out"
+# shellcheck disable=SC2030  # the prompt char is changed on purpose in this subshell only
 check "state idle (prompt char . is literal)" idle "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dotidle)"
+# shellcheck disable=SC2030  # the prompt char is changed on purpose in this subshell only
 check "state typed (prompt char . is literal)" typed "$(CONTEXT_KIT_PROMPT_CHAR=. ; . "$root/lib/lib.sh"; ck_state dottyped)"
 
 # --- 2. compact-session guards --------------------------------------------------------------
