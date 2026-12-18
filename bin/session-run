@@ -21,10 +21,10 @@ DIR='' SESSION_ID='' MODEL='' EXTRA_ARGS=''
 [ -r "$env_file" ] || { echo "session-run: no $env_file" >&2; exit 1; }
 # shellcheck disable=SC1090
 . "$env_file"
-case $SESSION_ID in
-	[0-9a-f]*-*-*-*-*) ;;
-	*) echo "session-run: $slug needs a SESSION_ID uuid in $env_file (uuidgen)" >&2; exit 1 ;;
-esac
+if [[ ! $SESSION_ID =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+	echo "session-run: $slug needs a SESSION_ID uuid in $env_file (uuidgen)" >&2
+	exit 1
+fi
 cd "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
 args=()
 [ -n "$MODEL" ] && args+=(--model "$MODEL")
