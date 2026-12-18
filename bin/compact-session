@@ -16,7 +16,10 @@ here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 slug=${1:?usage: compact-session SLUG [KEEP-INSTRUCTIONS]}
 keep=${2:-}
 
-state=$(ck_state "$slug")
+pane=$(ck_tmux "$slug" display-message -p -t "=$CK_SESSION:" '#{pane_id}' 2>/dev/null) || pane=
+if [ -z "$pane" ]; then echo "$slug: no tmux session" >&2; exit 2; fi
+
+state=$(ck_state "$slug" "$pane")
 case $state in
 	gone)  echo "$slug: no tmux session" >&2; exit 2 ;;
 	busy)  echo "$slug is busy, not compacting" >&2; exit 3 ;;
@@ -27,8 +30,8 @@ esac
 if [ "${#keep}" -gt 800 ]; then
 	echo "keep-list is ${#keep} characters (max 800); shorten it and point at a file" >&2; exit 5
 fi
-ctx=$(ck_ctx "$slug")
-ck_tmux "$slug" send-keys -t "$CK_SESSION" -l "/compact $keep"
+ctx=$(ck_ctx "$slug" "$pane")
+ck_tmux "$slug" send-keys -t "$pane" -l "/compact $keep"
 sleep 1
-ck_tmux "$slug" send-keys -t "$CK_SESSION" Enter
+ck_tmux "$slug" send-keys -t "$pane" Enter
 ck_log "$slug compact sent (ctx ${ctx:-?}% before)"
