@@ -6,6 +6,9 @@
   rather than the active pane, and treat non-blank lines between the last prompt line and the
   bottom input-box rule (`─`) in `ck_state` as `typed`.
 
+- `ck_sessions`, `compact-sweep` and `ctx-watch` handle session slugs containing spaces or glob
+  characters without splitting or expanding them, and strip `CONTEXT_KIT_SOCKET_PREFIX` literally.
+
 - `compact-session` sends control characters in keep instructions as spaces.
 
 - `ck_state` treats regex metacharacters in `CONTEXT_KIT_PROMPT_CHAR` literally.
