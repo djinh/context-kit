@@ -44,7 +44,7 @@ nb=$'\xc2\xa0'
 status='\n  Opus | work | ctx 45%\n'
 # start the pane with the screen passed through the environment (keeps escapes intact)
 pane() {
-	CK_SCREEN=$2 tmux -L "ckt-$1" -f /dev/null new-session -d -s main -x 120 -y 30 \
+	CK_SCREEN=$2 tmux -L "ckt-$1" -f /dev/null new-session -d -s "${3:-main}" -x 120 -y 30 \
 		-e "CK_SCREEN=$2" "$tmp/fake.sh '$1' \"\$CK_SCREEN\" '$tmp/recv-$1'"
 }
 . "$root/lib/lib.sh"
@@ -60,6 +60,10 @@ pane spinner   "✻ Leavening… (12s · ↓ 1.2k tokens · esc to interrupt)\n\
 pane spinner2  "✻ Leavening… (3m 12s · ↓ 20.9k tokens)\n\n❯ $nb\n$status"
 pane shell     "Running 1 shell command…\n\n❯ $nb\n$status"
 pane dialog    "Do you want to proceed?\n  1. Yes\n  2. No\n$status"
+pane prevprompt "❯ $nb\n● Done.\n\n❯ hello there\n$status"
+pane noctx     "● Done.\n\n❯ $nb\n\n  Opus | work\n"
+pane blank     ""
+pane prefix    "● Done.\n\n❯ $nb\n$status" main-shell
 sleep 1
 check "state idle (empty prompt, no-break space)" idle "$(ck_state idle)"
 check "state idle (dim suggestion)"               idle "$(ck_state dim)"
@@ -73,6 +77,12 @@ check "state busy (Running 1 shell command)"      busy "$(ck_state shell)"
 check "state busy (dialog, no prompt)"            busy "$(ck_state dialog)"
 check "state gone"                                gone "$(ck_state nosuch)"
 check "ctx reading"                               45 "$(ck_ctx idle)"
+check "state typed (empty prompt above typed input)" typed "$(ck_state prevprompt)"
+check "state busy (blank pane)"                   busy "$(set -euo pipefail; ck_state blank)"
+check "state gone (exact session match, not main-shell)" gone "$(ck_state prefix)"
+out=$(set -euo pipefail; ck_ctx noctx); rc=$?
+check "ctx reading missing exits 0"               0 "$rc"
+check "ctx reading missing is empty"              "" "$out"
 
 # --- 2. compact-session guards --------------------------------------------------------------
 "$root/bin/compact-session" typed "Keep: x" >/dev/null 2>&1; check "compact-session refuses typed text (exit 4)" 4 $?
@@ -80,6 +90,13 @@ check "ctx reading"                               45 "$(ck_ctx idle)"
 "$root/bin/compact-session" nosuch "Keep: x" >/dev/null 2>&1; check "compact-session no session (exit 2)" 2 $?
 "$root/bin/compact-session" idle "$(printf 'x%.0s' $(seq 801))" >/dev/null 2>&1; check "compact-session long keep-list (exit 5)" 5 $?
 nofile "nothing typed into refused panes" "$tmp/recv-typed"
+"$root/bin/compact-session" blank "Keep: x" >/dev/null 2>&1; check "compact-session refuses blank pane (exit 3)" 3 $?
+nofile "nothing typed into blank pane" "$tmp/recv-blank"
+"$root/bin/compact-session" prefix "Keep: x" >/dev/null 2>&1; check "compact-session exact session match (exit 2)" 2 $?
+nofile "nothing typed into prefix-matched session" "$tmp/recv-prefix"
+"$root/bin/compact-session" noctx "Keep: x" >/dev/null 2>&1; check "compact-session without ctx reading (exit 0)" 0 $?
+sleep 1
+check "compact-session without ctx reading sent /compact" "/compact Keep: x" "$(cat "$tmp/recv-noctx" 2>/dev/null)"
 
 # --- 3. sweep discovery, skip and dry run; ctx-watch ------------------------------------------
 out=$(CONTEXT_KIT_DRY_RUN=1 CONTEXT_KIT_SKIP="dim" "$root/bin/compact-sweep")
