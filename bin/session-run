@@ -25,7 +25,11 @@ if [[ ! $SESSION_ID =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigi
 	echo "session-run: $slug needs a SESSION_ID uuid in $env_file (uuidgen)" >&2
 	exit 1
 fi
-cd "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
+if [[ -z $DIR ]]; then
+	echo "session-run: $slug needs DIR in $env_file" >&2
+	exit 1
+fi
+cd -- "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
 args=()
 [ -n "$MODEL" ] && args+=(--model "$MODEL")
 # shellcheck disable=SC2206
