@@ -72,7 +72,11 @@ ck_state() {
 # ck_sessions: slugs to act on.
 ck_sessions() {
 	if [ -n "${CONTEXT_KIT_SESSIONS:-}" ]; then printf "%s\n" "$CONTEXT_KIT_SESSIONS" | tr " " "\n"; return; fi
-	local d f; d=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
-	for f in "$d/$CK_PREFIX"*; do [ -S "$f" ] && basename "$f"; done | sed "s/^$CK_PREFIX//" |
-		while read -r s; do ck_tmux "$s" has-session -t "=$CK_SESSION" 2>/dev/null && echo "$s"; done
+	local d f base s; d=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
+	for f in "$d/$CK_PREFIX"*; do
+		[ -S "$f" ] || continue
+		base=${f#"$d/"}
+		s=${base#"$CK_PREFIX"}
+		if ck_tmux "$s" has-session -t "=$CK_SESSION" 2>/dev/null; then printf '%s\n' "$s"; fi
+	done
 }

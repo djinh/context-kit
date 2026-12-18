@@ -17,7 +17,8 @@ here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$here/../lib/lib.sh"
 skip=" ${CONTEXT_KIT_SKIP:-} "
 failed=0
-for slug in $(ck_sessions); do
+while IFS= read -r slug <&3; do
+	[ -n "$slug" ] || continue
 	case "$skip" in *" $slug "*) continue ;; esac
 	ctx=$(ck_ctx "$slug")
 	[ -n "$ctx" ] || { echo "$slug: no ctx reading, skipped"; continue; }
@@ -31,5 +32,5 @@ for slug in $(ck_sessions); do
 		printf '%s: compact-boundary failed (exit %s)\n' "$slug" "$rc"
 		failed=1
 	fi
-done
+done 3< <(ck_sessions)
 exit "$failed"
