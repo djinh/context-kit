@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `compact-session` sends newlines in keep instructions as spaces.
+
 - `session-start` removes the compaction marker after reporting it.
 
 - `compact-session` exits successfully after sending `/compact` even if it cannot write its log.
