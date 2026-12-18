@@ -139,6 +139,9 @@ case $out in *"notes file (NOTES.md)"*) ok "pre-compact prints summary instructi
 if [ -s "$tmp/state/last-compaction-abc_1" ]; then ok "pre-compact writes marker (safe id)"; else bad "pre-compact marker" "missing"; fi
 out=$(echo '{"session_id":"abc/1","source":"compact"}' | "$root/hooks/session-start.sh")
 case $out in *"just compacted"*"Compaction record:"*"(auto)"*"does not exist yet"*) ok "session-start after compact" ;; *) bad "session-start compact" "$out" ;; esac
+if [ -e "$tmp/state/last-compaction-abc_1" ]; then bad "session-start removes compact marker" "marker remains"; else ok "session-start removes compact marker"; fi
+out=$(echo '{"session_id":"abc/1","source":"compact"}' | "$root/hooks/session-start.sh")
+case $out in *"Compaction record:"*) bad "session-start does not repeat compact record" "$out" ;; *) ok "session-start does not repeat compact record" ;; esac
 echo notes > NOTES.md
 out=$(echo '{"session_id":"x","source":"resume"}' | CONTEXT_KIT_TRACKER_HINT="call my-items" CONTEXT_KIT_TRACKER_CMD="echo W-1 do it" "$root/hooks/session-start.sh")
 case $out in *"resumed"*"Read your notes file first: NOTES.md"*"Then: call my-items"*"W-1 do it"*) ok "session-start resume with tracker" ;; *) bad "session-start resume" "$out" ;; esac
