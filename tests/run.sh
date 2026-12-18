@@ -135,6 +135,12 @@ printf 'DIR=\nSESSION_ID=%s\n' "$id" > "$tmp/sessions/w3.env"
 run w3 >/dev/null 2>&1; check "session-run empty DIR (exit 1)" 1 $?
 printf 'DIR=%s\nSESSION_ID=%s\n' "$tmp/sessions/no-such-dir" "$id" > "$tmp/sessions/w3.env"
 run w3 >/dev/null 2>&1; check "session-run nonexistent DIR (exit 1)" 1 $?
+
+: > "$tmp/proj/Bash(gitx)"
+printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--allowedTools Bash(git*)"\n' "$tmp/proj" "$id" > "$tmp/sessions/w4.env"
+check "session-run EXTRA_ARGS does not expand globs" "--resume $id --name w4 --model opus --allowedTools Bash(git*)" "$(run w4)"
+rm "$tmp/proj/Bash(gitx)"
+
 upper_id=AABBCCDD-EEFF-4012-ABCD-1234567890AB
 printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--permission-mode acceptEdits"\n' "$tmp/proj" "$upper_id" > "$tmp/sessions/w2.env"
 check "session-run accepts uppercase UUID unchanged" "--session-id $upper_id --name w2 --model opus --permission-mode acceptEdits" "$(run w2)"
