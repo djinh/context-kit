@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `session-run` accepts uppercase UUIDs and rejects malformed session IDs.
 
 - `-h` / `--help` on `compact-boundary`, `compact-session`, `compact-sweep`, `ctx-watch` and
   `session-run` prints the script's header comment and exits 0.

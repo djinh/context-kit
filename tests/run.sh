@@ -131,6 +131,13 @@ check "session-run first start" "--session-id $id --name w1 --model opus --permi
 proj=$tmp/cfg/projects/$(printf '%s' "$tmp/proj" | tr '/.' '--'); mkdir -p "$proj"; : > "$proj/$id.jsonl"
 check "session-run resume" "--resume $id --name w1 --model opus --permission-mode acceptEdits" "$(run w1)"
 run nosuch >/dev/null 2>&1; check "session-run missing env file (exit 1)" 1 $?
+upper_id=AABBCCDD-EEFF-4012-ABCD-1234567890AB
+printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--permission-mode acceptEdits"\n' "$tmp/proj" "$upper_id" > "$tmp/sessions/w2.env"
+check "session-run accepts uppercase UUID unchanged" "--session-id $upper_id --name w2 --model opus --permission-mode acceptEdits" "$(run w2)"
+printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--permission-mode acceptEdits"\n' "$tmp/proj" "0----" > "$tmp/sessions/w2.env"
+run w2 >/dev/null 2>&1; check "session-run rejects malformed UUID (exit 1)" 1 $?
+printf 'DIR=%s\nSESSION_ID=%s\nMODEL=opus\nEXTRA_ARGS="--permission-mode acceptEdits"\n' "$tmp/proj" "${id}x" > "$tmp/sessions/w2.env"
+run w2 >/dev/null 2>&1; check "session-run rejects trailing UUID character (exit 1)" 1 $?
 
 # --- 8. --help -------------------------------------------------------------------------------
 for s in compact-boundary compact-session compact-sweep ctx-watch session-run; do
