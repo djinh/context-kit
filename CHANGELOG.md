@@ -4,6 +4,8 @@
 
 - `session-start` removes the compaction marker after reporting it.
 
+- `compact-session` exits successfully after sending `/compact` even if it cannot write its log.
+
 - `compact-sweep` exits nonzero when any compaction fails.
 
 - `lib.sh` and `compact-session`: survive missing `ctx NN%` readings and blank or vanished panes
