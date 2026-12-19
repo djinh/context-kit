@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `compact-boundary` retries only a busy session or typed text, stops at once on other
+  `compact-session` errors (exit 3), and exits 4 instead of reporting success when the compaction
+  isn't confirmed (#13).
+
 - `lib.sh` and `compact-session`: add `ck_pane_id` to target a session's first-created pane
   rather than the active pane, and treat non-blank lines between the last prompt line and the
   bottom input-box rule (`─`) in `ck_state` as `typed`.

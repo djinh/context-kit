@@ -186,11 +186,27 @@ rm -rf "$tmp/glob"
 mkdir -p "$CONTEXT_KIT_KEEP_DIR"; echo "Keep: the test task." > "$CONTEXT_KIT_KEEP_DIR/idle.txt"
 CONTEXT_KIT_MIN_CTX=50 "$root/bin/compact-boundary" grey "n1" >/dev/null; check "boundary below threshold exits 0" 0 $?
 nofile "boundary below threshold types nothing" "$tmp/recv-grey"
-out=$("$root/bin/compact-boundary" idle "unit test" 2>&1); rc=$?
+out=$(CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" idle "unit test" 2>&1); rc=$?
 check "boundary exit 0" 0 $rc
 check "boundary typed /compact with keep-list and note" "/compact Keep: the test task. Note: unit test" "$(cat "$tmp/recv-idle" 2>/dev/null)"
 case $out in *"compaction done: 45% -> 8%"*) ok "boundary logs ctx before and after" ;; *) bad "boundary log" "$out" ;; esac
 CONTEXT_KIT_TRIES=2 CONTEXT_KIT_RETRY_SLEEP=1 "$root/bin/compact-boundary" spinner >/dev/null 2>&1; check "boundary gives up on busy session (exit 1)" 1 $?
+
+pane longkeep "● Done.\n\n❯ $nb\n$status"
+pane stuck    "● Done.\n\n❯ $nb\n\n  Opus | work | ctx 46%\n"
+sleep 1
+printf 'x%.0s' {1..795} > "$CONTEXT_KIT_KEEP_DIR/longkeep.txt"
+t0=$SECONDS
+out=$(CONTEXT_KIT_TRIES=3 CONTEXT_KIT_RETRY_SLEEP=5 "$root/bin/compact-boundary" longkeep "too long" 2>&1); rc=$?
+elapsed=$((SECONDS - t0))
+check "boundary stops on permanent compact-session error (exit 3)" 3 "$rc"
+nofile "boundary permanent error types nothing" "$tmp/recv-longkeep"
+if [ "$elapsed" -lt 5 ]; then ok "boundary permanent error finishes without retrying (${elapsed}s)"; else bad "boundary permanent error retried" "took ${elapsed}s"; fi
+case $out in *"compact-session failed (exit 5)"*) ok "boundary logs permanent error" ;; *) bad "boundary permanent error log" "$out" ;; esac
+
+out=$(CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" stuck "no change" 2>&1); rc=$?
+check "boundary unconfirmed compaction (exit 4)" 4 "$rc"
+case $out in *"NOT confirmed"*"ctx unchanged"*) ok "boundary logs unconfirmed compaction" ;; *) bad "boundary unconfirmed log" "$out" ;; esac
 
 # --- 5. hooks ------------------------------------------------------------------------------
 export CONTEXT_KIT_STATE_DIR=$tmp/state
