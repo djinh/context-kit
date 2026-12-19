@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 export TMUX_TMPDIR=$tmp/tmux LC_ALL=C.UTF-8
 mkdir -p "$TMUX_TMPDIR"
 export CONTEXT_KIT_SOCKET_PREFIX=ckt- CONTEXT_KIT_LOG_DIR=$tmp/log CONTEXT_KIT_KEEP_DIR=$tmp/keep
-unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN TMUX
+unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN CONTEXT_KIT_SOCKET_DIR TMUX
 pass=0 fail=0
 cleanup() {
 	for s in "$TMUX_TMPDIR"/tmux-*/*; do [ -S "$s" ] && tmux -S "$s" kill-server 2>/dev/null; done
@@ -177,10 +177,29 @@ case $out in *"bmatch"*) bad "sweep expanded glob in slug" "$out" ;; *) ok "swee
 out=$(cd "$tmp/glob" && CONTEXT_KIT_WARN_CTX=40 "$root/bin/ctx-watch")
 case $'\n'"$out" in *$'\n'"a b*: ctx 45% >= 40%, idle:"*) ok "ctx-watch finds slug with space and glob char" ;; *) bad "ctx-watch unusual slug" "$out" ;; esac
 case $out in *"bmatch"*) bad "ctx-watch expanded glob in slug" "$out" ;; *) ok "ctx-watch does not expand glob in slug" ;; esac
+# shellcheck disable=SC2030  # socket prefix is changed on purpose in this subshell only
 check "ck_sessions strips regex metacharacters in prefix literally" "x" "$(CONTEXT_KIT_SOCKET_PREFIX='ck.t[1]-'; . "$root/lib/lib.sh"; ck_sessions)"
 tmux -L "ckt-a b*" kill-server 2>/dev/null
 tmux -L 'ck.t[1]-x' kill-server 2>/dev/null
 rm -rf "$tmp/glob"
+
+# CONTEXT_KIT_SOCKET_DIR overrides socket discovery (e.g. CONTEXT_KIT_TMUX running tmux as another user)
+mkdir -p "$tmp/othertmp"
+TMUX_TMPDIR=$tmp/othertmp tmux -L ckt-far -f /dev/null new-session -d -s main -x 120 -y 30 'sleep 300'
+# shellcheck disable=SC2030  # overrides are on purpose in this subshell only
+check "ck_sessions discovers sockets in CONTEXT_KIT_SOCKET_DIR" "far" "$(
+	CONTEXT_KIT_TMUX="env TMUX_TMPDIR=$tmp/othertmp tmux"
+	CONTEXT_KIT_SOCKET_DIR=$tmp/othertmp/tmux-$(id -u)
+	. "$root/lib/lib.sh"
+	ck_sessions
+)"
+out=$(
+	CONTEXT_KIT_TMUX="env TMUX_TMPDIR=$tmp/othertmp tmux"
+	. "$root/lib/lib.sh"
+	ck_sessions
+)
+case $'\n'"$out"$'\n' in *$'\n'far$'\n'*) bad "ck_sessions ignores other socket dir without CONTEXT_KIT_SOCKET_DIR" "$out" ;; *) ok "ck_sessions ignores other socket dir without CONTEXT_KIT_SOCKET_DIR" ;; esac
+TMUX_TMPDIR=$tmp/othertmp tmux -L ckt-far kill-server 2>/dev/null
 
 # --- 4. compact-boundary end to end on a fake pane ---------------------------------------------
 mkdir -p "$CONTEXT_KIT_KEEP_DIR"; echo "Keep: the test task." > "$CONTEXT_KIT_KEEP_DIR/idle.txt"

@@ -127,12 +127,13 @@ the environment of the Claude Code process.
 | `CONTEXT_KIT_STATE_DIR` | `~/.local/state/context-kit` | hooks | Compaction log and per-session markers |
 | `CONTEXT_KIT_SOCKET_PREFIX` | `cs-` | scripts | tmux socket = prefix + slug |
 | `CONTEXT_KIT_TMUX_SESSION` | `main` | scripts | tmux session name inside each socket |
-| `CONTEXT_KIT_TMUX` | `tmux` | scripts | tmux command (e.g. a wrapper that runs it as another user) |
+| `CONTEXT_KIT_TMUX` | `tmux` | scripts | tmux command (e.g. a wrapper that runs it as another user); then set `CONTEXT_KIT_SOCKET_DIR` or `CONTEXT_KIT_SESSIONS`, since discovery looks in your own socket directory |
 | `CONTEXT_KIT_MIN_CTX` | `20` | boundary, sweep | Compact at or above this ctx % |
 | `CONTEXT_KIT_WARN_CTX` | `70` | ctx-watch | Report at or above this ctx % |
 | `CONTEXT_KIT_KEEP_DIR` | `~/.config/context-kit/keep` | boundary | `<slug>.txt`, else `_generic.txt`, else a built-in text |
 | `CONTEXT_KIT_LOG_DIR` | `~/.local/state/context-kit` | scripts | `compact.log` |
 | `CONTEXT_KIT_SESSIONS` | discover sockets | sweep, watch | Space-separated slugs |
+| `CONTEXT_KIT_SOCKET_DIR` | `$TMUX_TMPDIR/tmux-<your uid>` | sweep, watch | Where discovery looks for sockets; set it (or `CONTEXT_KIT_SESSIONS`) when `CONTEXT_KIT_TMUX` runs tmux as another user |
 | `CONTEXT_KIT_SKIP` | empty | sweep | Slugs never swept (the coordinator itself) |
 | `CONTEXT_KIT_TRIES`, `CONTEXT_KIT_RETRY_SLEEP` | `6`, `20` | boundary | Attempts and seconds between them for a busy session or text in the input box |
 | `CONTEXT_KIT_SETTLE_SLEEP` | `15` | boundary | Seconds to wait after sending `/compact` |

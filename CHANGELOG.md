@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ck_sessions` discovers sockets in `CONTEXT_KIT_SOCKET_DIR` when set, for a `CONTEXT_KIT_TMUX`
+  wrapper that runs tmux as another user (#14).
+
 - `compact-boundary` retries only a busy session or typed text, stops at once on other
   `compact-session` errors (exit 3), and exits 4 instead of reporting success when the compaction
   isn't confirmed (#13).
