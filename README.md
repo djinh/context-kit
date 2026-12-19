@@ -134,7 +134,9 @@ the environment of the Claude Code process.
 | `CONTEXT_KIT_LOG_DIR` | `~/.local/state/context-kit` | scripts | `compact.log` |
 | `CONTEXT_KIT_SESSIONS` | discover sockets | sweep, watch | Space-separated slugs |
 | `CONTEXT_KIT_SKIP` | empty | sweep | Slugs never swept (the coordinator itself) |
-| `CONTEXT_KIT_TRIES`, `CONTEXT_KIT_RETRY_SLEEP` | `6`, `20` | boundary | Attempts and seconds between them while busy |
+| `CONTEXT_KIT_TRIES`, `CONTEXT_KIT_RETRY_SLEEP` | `6`, `20` | boundary | Attempts and seconds between them for a busy session or text in the input box |
+| `CONTEXT_KIT_SETTLE_SLEEP` | `15` | boundary | Seconds to wait after sending `/compact` |
+| `CONTEXT_KIT_POLL_SLEEP` | `8` / `10` | boundary | Seconds between checks while waiting for the compaction |
 | `CONTEXT_KIT_PROMPT_CHAR` | `❯` | scripts | Input-box prompt character |
 | `CONTEXT_KIT_DRY_RUN` | unset | sweep | Print instead of compacting |
 | `CONTEXT_KIT_SESSION_DIR` | `~/.config/context-kit/sessions` | session-run | Per-session `.env` files |
