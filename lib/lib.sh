@@ -12,6 +12,8 @@
 #   CONTEXT_KIT_LOG_DIR         logs                              (default: ~/.local/state/context-kit)
 #   CONTEXT_KIT_SESSIONS        space-separated slugs for sweep/watch
 #                               (default: discover sockets named PREFIX*)
+#   CONTEXT_KIT_SOCKET_DIR      directory for socket discovery
+#                               (default: ${TMUX_TMPDIR:-/tmp}/tmux-$(id -u))
 #   CONTEXT_KIT_SKIP            slugs the sweep must never touch (e.g. the coordinator)
 #   CONTEXT_KIT_PROMPT_CHAR     input-box prompt character        (default: ❯)
 
@@ -94,7 +96,7 @@ ck_state() {
 # ck_sessions: slugs to act on.
 ck_sessions() {
 	if [ -n "${CONTEXT_KIT_SESSIONS:-}" ]; then printf "%s\n" "$CONTEXT_KIT_SESSIONS" | tr " " "\n"; return; fi
-	local d f base s; d=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)
+	local d f base s; d=${CONTEXT_KIT_SOCKET_DIR:-${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)}
 	for f in "$d/$CK_PREFIX"*; do
 		[ -S "$f" ] || continue
 		base=${f#"$d/"}
