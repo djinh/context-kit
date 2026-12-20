@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tests: pre-compact marker rewrite, compact-boundary exit 2 without a ctx reading and its generic keep-list fallback, and the 800-character keep-list limit (#37).
+
 - `ck_sessions` discovers sockets in `CONTEXT_KIT_SOCKET_DIR` when set, for a `CONTEXT_KIT_TMUX`
   wrapper that runs tmux as another user (#14).
 

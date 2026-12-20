@@ -69,6 +69,8 @@ pane dotidle "● Done.\n\n. \n$status"
 pane dottyped "● Done.\n\n. hello\n$status"
 pane multiline "● Done.\n\n❯ $nb\n$status"
 pane ctrlchars "● Done.\n\n❯ $nb\n$status"
+pane keep800   "● Done.\n\n❯ $nb\n$status"
+pane genkeep   "● Done.\n\n❯ $nb\n$status"
 pane boxtyped  "● Done.\n\n────────\n❯ $nb\n  second line\n────────\n$status"
 pane boxidle   "● Done.\n\n────────\n❯ $nb\n────────\n$status"
 pane twopane   "● Done.\n\n❯ $nb\n$status"
@@ -107,6 +109,9 @@ if [ "$rc" -ne 0 ]; then ok "ck_pane_id missing session returns non-zero"; else 
 "$root/bin/compact-session" typed "Keep: x" >/dev/null 2>&1; check "compact-session refuses typed text (exit 4)" 4 $?
 "$root/bin/compact-session" spinner "Keep: x" >/dev/null 2>&1; check "compact-session refuses busy (exit 3)" 3 $?
 "$root/bin/compact-session" nosuch "Keep: x" >/dev/null 2>&1; check "compact-session no session (exit 2)" 2 $?
+"$root/bin/compact-session" keep800 "$(printf 'x%.0s' $(seq 800))" >/dev/null 2>&1; check "compact-session keep-list at the 800 limit (exit 0)" 0 $?
+sleep 1
+check "compact-session sends the whole 800-character keep-list" "/compact $(printf 'x%.0s' $(seq 800))" "$(cat "$tmp/recv-keep800" 2>/dev/null)"
 "$root/bin/compact-session" idle "$(printf 'x%.0s' $(seq 801))" >/dev/null 2>&1; check "compact-session long keep-list (exit 5)" 5 $?
 nofile "nothing typed into refused panes" "$tmp/recv-typed"
 "$root/bin/compact-session" blank "Keep: x" >/dev/null 2>&1; check "compact-session refuses blank pane (exit 3)" 3 $?
@@ -210,6 +215,16 @@ check "boundary exit 0" 0 $rc
 check "boundary typed /compact with keep-list and note" "/compact Keep: the test task. Note: unit test" "$(cat "$tmp/recv-idle" 2>/dev/null)"
 case $out in *"compaction done: 45% -> 8%"*) ok "boundary logs ctx before and after" ;; *) bad "boundary log" "$out" ;; esac
 CONTEXT_KIT_TRIES=2 CONTEXT_KIT_RETRY_SLEEP=1 "$root/bin/compact-boundary" spinner >/dev/null 2>&1; check "boundary gives up on busy session (exit 1)" 1 $?
+n=$(wc -l < "$tmp/recv-noctx")
+out=$("$root/bin/compact-boundary" noctx "n2" 2>&1); rc=$?
+check "boundary without ctx reading (exit 2)" 2 "$rc"
+case $out in *"no 'ctx NN%' in the pane"*) ok "boundary logs missing ctx reading" ;; *) bad "boundary missing ctx log" "$out" ;; esac
+check "boundary without ctx reading types nothing" "$n" "$(wc -l < "$tmp/recv-noctx")"
+echo "Keep: the generic list." > "$CONTEXT_KIT_KEEP_DIR/_generic.txt"
+out=$(CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" genkeep "g1" 2>&1); rc=$?
+check "boundary with generic keep-list exit 0" 0 "$rc"
+check "boundary falls back to the generic keep-list" "/compact Keep: the generic list. Note: g1" "$(cat "$tmp/recv-genkeep" 2>/dev/null)"
+rm -f "$CONTEXT_KIT_KEEP_DIR/_generic.txt"
 
 pane longkeep "● Done.\n\n❯ $nb\n$status"
 pane stuck    "● Done.\n\n❯ $nb\n\n  Opus | work | ctx 46%\n"
@@ -238,6 +253,12 @@ case $out in *"just compacted"*"Compaction record:"*"(auto)"*"does not exist yet
 if [ -e "$tmp/state/last-compaction-abc_1" ]; then bad "session-start removes compact marker" "marker remains"; else ok "session-start removes compact marker"; fi
 out=$(echo '{"session_id":"abc/1","source":"compact"}' | "$root/hooks/session-start.sh")
 case $out in *"Compaction record:"*) bad "session-start does not repeat compact record" "$out" ;; *) ok "session-start does not repeat compact record" ;; esac
+echo '{"session_id":"rw1","trigger":"auto"}' | "$root/hooks/pre-compact.sh" >/dev/null
+echo '{"session_id":"rw1","trigger":"manual"}' | "$root/hooks/pre-compact.sh" >/dev/null
+check "pre-compact rewrites the marker (one line)" 1 "$(wc -l < "$tmp/state/last-compaction-rw1")"
+case $(cat "$tmp/state/last-compaction-rw1") in *"(manual)") ok "pre-compact marker holds the latest trigger" ;; *) bad "pre-compact marker rewrite" "$(cat "$tmp/state/last-compaction-rw1")" ;; esac
+check "pre-compact logs both compactions" 2 "$(grep -c ' rw1 compaction ' "$tmp/state/compactions.log")"
+rm -f "$tmp/state/last-compaction-rw1"
 echo notes > NOTES.md
 out=$(echo '{"session_id":"x","source":"resume"}' | CONTEXT_KIT_TRACKER_HINT="call my-items" CONTEXT_KIT_TRACKER_CMD="echo W-1 do it" "$root/hooks/session-start.sh")
 case $out in *"resumed"*"Read your notes file first: NOTES.md"*"Then: call my-items"*"W-1 do it"*) ok "session-start resume with tracker" ;; *) bad "session-start resume" "$out" ;; esac
