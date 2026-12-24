@@ -4,7 +4,7 @@
 # Otherwise it waits for the session to be idle, types /compact with the keep-list, waits for the
 # compaction to finish and logs ctx before and after.
 # Keep-list: $CONTEXT_KIT_KEEP_DIR/SLUG.txt, else _generic.txt, else a built-in generic text.
-# Exit: 0 done or below threshold, 1 stayed busy or blocked, 2 no ctx reading, 3 compact-session failed, 4 compaction not confirmed.
+# Exit: 0 done or below threshold, 1 stayed busy or blocked, 2 no ctx reading, 3 compact-session or lock failed, 4 compaction not confirmed.
 case ${1:-} in
 -h | --help)
 	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -22,11 +22,10 @@ retry=${CONTEXT_KIT_RETRY_SLEEP:-20}   # seconds between attempts
 settle=${CONTEXT_KIT_SETTLE_SLEEP:-15} # seconds to wait after sending /compact
 poll=${CONTEXT_KIT_POLL_SLEEP:-}       # seconds between checks while waiting (defaults: 8 / 10)
 
-before=$(ck_ctx "$slug")
-if [ -z "$before" ]; then echo "$slug: no 'ctx NN%' in the pane (is the status line installed?)" >&2; exit 2; fi
-if [ "$before" -lt "$CK_MIN" ]; then
-	ck_log "$slug boundary at ${before}%: below ${CK_MIN}%, no compaction. $note"; exit 0
-fi
+trap 'ck_lock_release' EXIT
+trap 'ck_lock_release; exit 129' HUP
+trap 'ck_lock_release; exit 130' INT
+trap 'ck_lock_release; exit 143' TERM
 
 keep=
 for f in "$CK_KEEP_DIR/$slug.txt" "$CK_KEEP_DIR/_generic.txt"; do
@@ -35,33 +34,54 @@ done
 [ -n "$keep" ] || keep="Keep: the current task and its state, decisions made with the human, open items, file paths in use. First thing afterwards: read your notes file."
 [ -n "$note" ] && keep="$keep Note: $note"
 
+locked=0
+before=
 ok=0
 for ((i = 0; i < tries; i++)); do
-	"$here/compact-session" "$slug" "$keep"
+	if [ "$locked" = 0 ]; then
+		lock_rc=0
+		ck_lock_acquire "$slug" || lock_rc=$?
+		case $lock_rc in
+		0) locked=1 ;;
+		1) [ "$i" -lt $((tries - 1)) ] && ck_sleep "$retry"; continue ;;
+		*) ck_log "$slug boundary: cannot acquire lock in $CK_LOCK_DIR, NOT compacted. $note"; exit 3 ;;
+		esac
+	fi
+	before=$(ck_ctx "$slug")
+	if [ -z "$before" ]; then echo "$slug: no 'ctx NN%' in the pane (is the status line installed?)" >&2; exit 2; fi
+	if [ "$before" -lt "$CK_MIN" ]; then
+		ck_log "$slug boundary at ${before}%: below ${CK_MIN}%, no compaction. $note"; exit 0
+	fi
+	CK_LOCK_HELD=$_CK_LOCKED_PATH CK_LOCK_PID=$$ "$here/compact-session" "$slug" "$keep"
 	rc=$?
 	case $rc in
 	0) ok=1; break ;;
-	3 | 4) [ "$i" -lt $((tries - 1)) ] && sleep "$retry" ;;
+	3 | 4) [ "$i" -lt $((tries - 1)) ] && ck_sleep "$retry" ;;
 	*) ck_log "$slug boundary at ${before}%: compact-session failed (exit $rc), NOT compacted. $note"; exit 3 ;;
 	esac
 done
-if [ $ok = 0 ]; then ck_log "$slug boundary at ${before}%: session stayed busy or blocked, NOT compacted. $note"; exit 1; fi
+if [ $ok = 0 ]; then ck_log "$slug boundary at ${before:-?}%: session stayed busy or blocked, NOT compacted. $note"; exit 1; fi
 
-sleep "$settle"
+ck_sleep "$settle"
 k=0
 while ck_pane "$slug" | grep -q 'Compacting conversation'; do
 	if [ $k -ge 30 ]; then
 		ck_log "$slug compaction NOT confirmed at ${before}%: still compacting. $note"; exit 4
 	fi
-	sleep "${poll:-8}"; k=$((k + 1))
+	ck_sleep "${poll:-8}"; k=$((k + 1))
 done
-# the status line can lag behind the end of the compaction: wait for the figure to change
+# the status line can lag behind the end of the compaction: wait for the figure to drop
 after=$(ck_ctx "$slug"); k=0
-while [ "$after" = "$before" ] && [ $k -lt 9 ]; do sleep "${poll:-10}"; k=$((k + 1)); after=$(ck_ctx "$slug"); done
+while { [ -z "$after" ] || [ "$after" -ge "$before" ]; } && [ $k -lt 9 ]; do
+	ck_sleep "${poll:-10}"; k=$((k + 1)); after=$(ck_ctx "$slug")
+done
 if [ -z "$after" ]; then
 	ck_log "$slug compaction NOT confirmed at ${before}%: no ctx reading afterwards. $note"; exit 4
 fi
-if [ "$after" = "$before" ]; then
+if [ "$after" -eq "$before" ]; then
 	ck_log "$slug compaction NOT confirmed at ${before}%: ctx unchanged. $note"; exit 4
+fi
+if [ "$after" -gt "$before" ]; then
+	ck_log "$slug compaction NOT confirmed at ${before}%: ctx rose to ${after}%. $note"; exit 4
 fi
 ck_log "$slug compaction done: ${before}% -> ${after}%. $note"

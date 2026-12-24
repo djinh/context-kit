@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `ck_pane` and `ck_ctx`: keep grey/dim text outside the prompt line so grey status lines
+  (including split spans) are read again; read `ctx NN%` only below the last prompt line (or in
+  the last 12 non-blank lines when no prompt is visible) and ignore values above 100.
+
+- `ck_state`: check busy indicators in the full non-prompt text and check whether the prompt
+  character itself is grey; strip dim or grey suggestions only behind the prompt character on the
+  prompt line.
+
+- `ck_state`: report `idle` only when nothing appears below the prompt except the optional
+  input-box lower rule, the status line, and footer lines under it, treating permission questions,
+  numbered choices, or unrecognised lines below an earlier empty prompt as `busy`.
+
+- `compact-session` and `compact-boundary`: verify `idle` twice (`CONTEXT_KIT_CONFIRM_SLEEP`,
+  default 1 s) before typing; re-read `before` on each `compact-boundary` retry (exiting 0 if
+  already below `CONTEXT_KIT_MIN_CTX`) and require a strictly lower `ctx%` to confirm compaction
+  (same or higher exits 4).
+
+- Per-session `mkdir`-based locking (`CONTEXT_KIT_LOCK_DIR`, default
+  `~/.local/state/context-kit/lock`) held by `compact-session` and across retries by
+  `compact-boundary`, with race-free takeover of dead-PID locks, cleanup on exit and signals,
+  exit 3 when locked, and refusal without typing if the lock directory cannot be created (exit 6
+  in `compact-session`, exit 3 in `compact-boundary`).
+
+- Tests: add captured-screen suite `tests/panes.sh` with fixtures under `tests/panes/` (run by
+  `tests/run.sh`), plus fake-pane tests for rising `ctx%`, already-compacted retry, concurrent
+  `compact-session`, stale-lock takeover, unwritable lock directory, and lock cleanup.
+
 - Tests: pre-compact marker rewrite, compact-boundary exit 2 without a ctx reading and its generic keep-list fallback, and the 800-character keep-list limit (#37).
 
 - `ck_sessions` discovers sockets in `CONTEXT_KIT_SOCKET_DIR` when set, for a `CONTEXT_KIT_TMUX`

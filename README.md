@@ -132,6 +132,8 @@ the environment of the Claude Code process.
 | `CONTEXT_KIT_WARN_CTX` | `70` | ctx-watch | Report at or above this ctx % |
 | `CONTEXT_KIT_KEEP_DIR` | `~/.config/context-kit/keep` | boundary | `<slug>.txt`, else `_generic.txt`, else a built-in text |
 | `CONTEXT_KIT_LOG_DIR` | `~/.local/state/context-kit` | scripts | `compact.log` |
+| `CONTEXT_KIT_LOCK_DIR` | `~/.local/state/context-kit/lock` | session, boundary | Per-session compaction locks (separate from `CONTEXT_KIT_LOG_DIR`) |
+| `CONTEXT_KIT_CONFIRM_SLEEP` | `1` | compact-session | Seconds between the two idle checks before typing `/compact` |
 | `CONTEXT_KIT_SESSIONS` | discover sockets | sweep, watch | Space-separated slugs |
 | `CONTEXT_KIT_SOCKET_DIR` | `$TMUX_TMPDIR/tmux-<your uid>` | sweep, watch | Where discovery looks for sockets; set it (or `CONTEXT_KIT_SESSIONS`) when `CONTEXT_KIT_TMUX` runs tmux as another user |
 | `CONTEXT_KIT_SKIP` | empty | sweep | Slugs never swept (the coordinator itself) |
