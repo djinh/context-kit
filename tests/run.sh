@@ -8,8 +8,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 export TMUX_TMPDIR=$tmp/tmux LC_ALL=C.UTF-8
 mkdir -p "$TMUX_TMPDIR"
-export CONTEXT_KIT_SOCKET_PREFIX=ckt- CONTEXT_KIT_LOG_DIR=$tmp/log CONTEXT_KIT_KEEP_DIR=$tmp/keep
-unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN CONTEXT_KIT_SOCKET_DIR TMUX
+export CONTEXT_KIT_SOCKET_PREFIX=ckt- CONTEXT_KIT_LOG_DIR=$tmp/log CONTEXT_KIT_KEEP_DIR=$tmp/keep CONTEXT_KIT_LOCK_DIR=$tmp/lock CONTEXT_KIT_CONFIRM_SLEEP=0
+unset CONTEXT_KIT_SESSIONS CONTEXT_KIT_SKIP CONTEXT_KIT_DRY_RUN CONTEXT_KIT_SOCKET_DIR CK_LOCK_HELD CK_LOCK_PID TMUX
 pass=0 fail=0
 cleanup() {
 	for s in "$TMUX_TMPDIR"/tmux-*/*; do [ -S "$s" ] && tmux -S "$s" kill-server 2>/dev/null; done
@@ -35,7 +35,9 @@ while IFS= read -r line; do
 	printf '%s\n' "$line" >> "$recv"
 	case $line in /compact*)
 		draw '\n✻ Compacting conversation… (2s)\n'; sleep 3
-		draw "${screen//ctx 45%/ctx 8%}" ;;
+		next=${screen//ctx 45%/ctx 8%}
+		next=${next//ctx 44%/ctx 52%}
+		draw "$next" ;;
 	esac
 done
 EOF
@@ -48,6 +50,19 @@ pane() {
 		-e "CK_SCREEN=$2" "$tmp/fake.sh '$1' \"\$CK_SCREEN\" '$tmp/recv-$1'"
 }
 . "$root/lib/lib.sh"
+
+# --- 0. captured pane screens (no tmux) ------------------------------------------------------
+panes_out=$("$root/tests/panes.sh")
+panes_rc=$?
+printf '%s\n' "$panes_out"
+panes_pass=$(printf '%s\n' "$panes_out" | sed -n 's/^passed \([0-9]*\), failed \([0-9]*\)$/\1/p' | tail -1)
+panes_fail=$(printf '%s\n' "$panes_out" | sed -n 's/^passed \([0-9]*\), failed \([0-9]*\)$/\2/p' | tail -1)
+if [ -n "$panes_pass" ] && [ -n "$panes_fail" ]; then
+	pass=$((pass + panes_pass))
+	fail=$((fail + panes_fail))
+elif [ "$panes_rc" -ne 0 ]; then
+	fail=$((fail + 1))
+fi
 
 # --- 1. idle / typed / busy detection --------------------------------------------------------
 pane idle      "● Done.\n\n❯ $nb\n$status"
@@ -228,6 +243,11 @@ rm -f "$CONTEXT_KIT_KEEP_DIR/_generic.txt"
 
 pane longkeep "● Done.\n\n❯ $nb\n$status"
 pane stuck    "● Done.\n\n❯ $nb\n\n  Opus | work | ctx 46%\n"
+pane risen    "● Done.\n\n❯ $nb\n\n  Opus | work | ctx 44%\n"
+pane already  "● Done.\n\n❯ $nb\n$status"
+pane race     "● Done.\n\n❯ $nb\n$status"
+pane stale    "● Done.\n\n❯ $nb\n$status"
+pane lockfail "● Done.\n\n❯ $nb\n$status"
 sleep 1
 printf 'x%.0s' {1..795} > "$CONTEXT_KIT_KEEP_DIR/longkeep.txt"
 t0=$SECONDS
@@ -241,6 +261,90 @@ case $out in *"compact-session failed (exit 5)"*) ok "boundary logs permanent er
 out=$(CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" stuck "no change" 2>&1); rc=$?
 check "boundary unconfirmed compaction (exit 4)" 4 "$rc"
 case $out in *"NOT confirmed"*"ctx unchanged"*) ok "boundary logs unconfirmed compaction" ;; *) bad "boundary unconfirmed log" "$out" ;; esac
+
+out=$(CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" risen "rose" 2>&1); rc=$?
+check "boundary rising ctx is not confirmed (exit 4)" 4 "$rc"
+case $out in *"NOT confirmed"*"ctx rose to 52%"*) ok "boundary logs rising ctx as unconfirmed" ;; *) bad "boundary rising ctx log" "$out" ;; esac
+
+# --- 4b. concurrency, re-reading ctx, and locks ----------------------------------------------
+already_lock=$(ck_lock_path already)
+CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" already "first" >"$tmp/already1.out" 2>&1 &
+p1=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+	[ -s "$already_lock" ] && break
+	sleep 0.1
+done
+out2=$(CONTEXT_KIT_TRIES=6 CONTEXT_KIT_RETRY_SLEEP=2 CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" already "second" 2>&1); rc2=$?
+wait "$p1"; rc1=$?
+check "boundary first caller compacts (exit 0)" 0 "$rc1"
+check "boundary second caller exits 0 when already compacted" 0 "$rc2"
+check "already-compacted session receives only one /compact" 1 "$(wc -l < "$tmp/recv-already" | tr -d ' ')"
+case $out2 in *"below 20%, no compaction"*) ok "second caller re-reads ctx and skips compaction" ;; *) bad "second caller log" "$out2" ;; esac
+
+"$root/bin/compact-session" race "Keep: one" >"$tmp/race1.out" 2>"$tmp/race1.err" &
+p1=$!
+"$root/bin/compact-session" race "Keep: two" >"$tmp/race2.out" 2>"$tmp/race2.err" &
+p2=$!
+wait "$p1"; r1=$?
+wait "$p2"; r2=$?
+sleep 1
+if { [ "$r1" -eq 0 ] && [ "$r2" -eq 3 ]; } || { [ "$r1" -eq 3 ] && [ "$r2" -eq 0 ]; }; then
+	ok "two concurrent compact-session: one succeeds (0), one locked (3)"
+else
+	bad "two concurrent compact-session exit codes" "got $r1 and $r2"
+fi
+check "two concurrent compact-session send only one /compact" 1 "$(wc -l < "$tmp/recv-race" | tr -d ' ')"
+if [ "$r1" -eq 3 ]; then err_lines=$(wc -l < "$tmp/race1.err" | tr -d ' '); else err_lines=$(wc -l < "$tmp/race2.err" | tr -d ' '); fi
+check "locked compact-session writes one line to stderr" 1 "$err_lines"
+
+# many callers at once, with and without a dead owner's lock: never two inside at the same time
+cat > "$tmp/holder.sh" <<'EOF'
+. "$1/lib/lib.sh"
+ck_lock_acquire "$2" 2>/dev/null || exit 0
+printf 'in\n' >> "$3"
+if (set -C; : > "$3.inside") 2>/dev/null; then sleep 0.2; rm -f "$3.inside"; else printf 'overlap\n' >> "$3"; fi
+ck_lock_release
+EOF
+( : ) &
+dead_pid=$!
+wait "$dead_pid"
+: > "$tmp/holders"
+for round in 1 2 3 4 5 6 7 8 9 10 11 12; do
+	if [ $((round % 2)) = 0 ]; then printf '%s\n' "$dead_pid" > "$(ck_lock_path "crowd$round")"; fi
+	for _ in 1 2 3 4 5 6; do bash "$tmp/holder.sh" "$root" "crowd$round" "$tmp/holders" & done
+	wait
+done
+check "lock: never two holders at once" 0 "$(grep -c overlap "$tmp/holders")"
+if [ "$(grep -c in "$tmp/holders")" -ge 12 ]; then ok "lock: every round had a holder"; else bad "lock rounds" "$(grep -c in "$tmp/holders") of 12"; fi
+
+stale_lock=$(ck_lock_path stale)
+printf '%s\n' "$dead_pid" > "$stale_lock"
+"$root/bin/compact-session" stale "Keep: stale" >/dev/null 2>&1; check "compact-session takes over stale lock (exit 0)" 0 $?
+sleep 1
+check "compact-session after stale takeover sent /compact" "/compact Keep: stale" "$(cat "$tmp/recv-stale" 2>/dev/null)"
+if [ -e "$stale_lock" ]; then bad "lock removed after compact-session" "$stale_lock remains"; else ok "lock removed after compact-session"; fi
+
+err=$(CONTEXT_KIT_LOCK_DIR=$tmp/notadir/lock "$root/bin/compact-session" lockfail "Keep: x" 2>&1 >/dev/null); rc=$?
+check "compact-session refuses unwritable lock dir (exit 6)" 6 "$rc"
+case $err in *"cannot create lock"*) ok "compact-session reports unwritable lock dir" ;; *) bad "lock dir error" "$err" ;; esac
+nofile "nothing typed when lock dir fails" "$tmp/recv-lockfail"
+CONTEXT_KIT_LOCK_DIR=$tmp/notadir/lock "$root/bin/compact-boundary" lockfail "n" >/dev/null 2>&1; check "compact-boundary refuses unwritable lock dir (exit 3)" 3 $?
+nofile "boundary types nothing when lock dir fails" "$tmp/recv-lockfail"
+
+sig_lock=$(ck_lock_path lockfail)
+CONTEXT_KIT_CONFIRM_SLEEP=10 "$root/bin/compact-session" lockfail "Keep: sig" >/dev/null 2>&1 &
+spid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+	[ -s "$sig_lock" ] && break
+	sleep 0.1
+done
+kill -TERM "$spid" 2>/dev/null || true
+wait "$spid" 2>/dev/null || true
+if [ -e "$sig_lock" ]; then bad "lock removed on SIGTERM" "$sig_lock remains"; else ok "lock removed on SIGTERM"; fi
+nofile "nothing typed after SIGTERM during confirm pause" "$tmp/recv-lockfail"
+
+leftover=$(find "$CONTEXT_KIT_LOCK_DIR" -maxdepth 1 -name '*.lock*' 2>/dev/null)
+check "no locks left behind in lock dir" "" "$leftover"
 
 # --- 5. hooks ------------------------------------------------------------------------------
 export CONTEXT_KIT_STATE_DIR=$tmp/state

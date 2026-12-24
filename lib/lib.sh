@@ -10,6 +10,7 @@
 #   CONTEXT_KIT_KEEP_DIR        keep-lists: <slug>.txt, _generic.txt
 #                               (default: ~/.config/context-kit/keep)
 #   CONTEXT_KIT_LOG_DIR         logs                              (default: ~/.local/state/context-kit)
+#   CONTEXT_KIT_LOCK_DIR        per-session compaction locks      (default: ~/.local/state/context-kit/lock)
 #   CONTEXT_KIT_SESSIONS        space-separated slugs for sweep/watch
 #                               (default: discover sockets named PREFIX*)
 #   CONTEXT_KIT_SOCKET_DIR      directory for socket discovery
@@ -24,8 +25,11 @@ CK_MIN=${CONTEXT_KIT_MIN_CTX:-20}
 CK_WARN=${CONTEXT_KIT_WARN_CTX:-70}
 CK_KEEP_DIR=${CONTEXT_KIT_KEEP_DIR:-$HOME/.config/context-kit/keep}
 CK_LOG_DIR=${CONTEXT_KIT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/context-kit}
+CK_LOCK_DIR=${CONTEXT_KIT_LOCK_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/context-kit/lock}
 CK_PROMPT=${CONTEXT_KIT_PROMPT_CHAR:-❯}
 CK_PROMPT_RE=$(printf '%s' "$CK_PROMPT" | sed 's~[][\\.*^$+?(){}|]~\\&~g')
+_CK_LOCKED_PATH=
+_CK_SLEEP_PID=
 
 ck_now() { date '+%F %T'; }
 ck_log() { mkdir -p "$CK_LOG_DIR"; printf '%s %s\n' "$(ck_now)" "$*" | tee -a "$CK_LOG_DIR/compact.log"; }
@@ -52,45 +56,273 @@ ck_pane_raw() {
 	ck_tmux "$1" capture-pane -e -p -t "$pane" 2>/dev/null
 }
 
-# Pane text with ghost text and all other escapes removed, no-break spaces turned into spaces.
-# Claude Code draws a suggestion after the prompt; it is not typed text. Older versions draw it
-# dim (ESC[2m ... ESC[0m or ESC[22m), newer ones grey (ESC[38;5;240m ... ESC[39m). A grey span is
-# dropped only when no other escape sits inside it, so typed text next to a suggestion is kept
-# and the input box then counts as not empty (fail safe).
+# Strip ANSI SGR escapes and turn no-break spaces into regular spaces.
+ck_strip() {
+	sed -E $'s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
+}
+
+# Pane text with escapes removed (keeping all words) and no-break spaces turned into spaces.
 ck_pane() {
 	local raw
 	raw=$(ck_pane_raw "$@") || return
-	printf '%s\n' "$raw" |
-		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[38;5;240m[^\x1b]*\x1b\\[39m//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g'
+	printf '%s\n' "$raw" | ck_strip
 }
 
-# ck_ctx SLUG [PANE]: prints the integer from the last "ctx NN%" in the pane, or nothing.
-ck_ctx() { { ck_pane "$@" || true; } | { grep -Eo 'ctx [0-9]+%' || true; } | tail -1 | tr -dc '0-9'; }
+# ck_ctx SLUG [PANE]: prints the integer (0..100) from the last "ctx NN%" below the last prompt
+# line (or in the last 12 non-blank lines when no prompt line is visible), or nothing.
+ck_ctx() {
+	local pane nonblank line_no region val
+	pane=$(ck_pane "$@") || return 0
+	nonblank=$(printf '%s\n' "$pane" | { grep -v '^[[:space:]]*$' || true; })
+	[ -n "$nonblank" ] || return 0
+	line_no=$(printf '%s\n' "$nonblank" | { grep -En "^${CK_PROMPT_RE}" || true; } | tail -1 | sed 's/:.*//')
+	if [ -n "$line_no" ]; then
+		region=$(printf '%s\n' "$nonblank" | tail -n +"$((line_no + 1))")
+	else
+		region=$(printf '%s\n' "$nonblank" | tail -12)
+	fi
+	[ -n "$region" ] || return 0
+	val=$(printf '%s\n' "$region" | { grep -Eo 'ctx [0-9]+%' || true; } | tail -1 | tr -dc '0-9')
+	[ -n "$val" ] || return 0
+	val=$(printf '%s' "$val" | sed 's/^0*\([0-9]\)/\1/')
+	if [ "${#val}" -le 3 ] && [ "$val" -le 100 ]; then
+		printf '%s\n' "$val"
+	fi
+}
+
+# Return 0 if ANSI SGR escapes in $1 leave the foreground colour grey (38;5;240).
+ck_prefix_is_grey() {
+	local s=$1 esc=$'\x1b' seq grey=0 IFS=';'
+	local -a p
+	local i n
+	while [[ $s == *"${esc}["*m* ]]; do
+		s=${s#*"${esc}["}
+		seq=${s%%m*}
+		case $seq in *[!0-9\;]*) continue ;; esac
+		s=${s#*m}
+		[ -n "$seq" ] || seq=0
+		# shellcheck disable=SC2206  # intentional word splitting on IFS=';'
+		p=($seq)
+		n=${#p[@]}
+		i=0
+		while [ "$i" -lt "$n" ]; do
+			case ${p[$i]} in
+			'' | 0 | 39) grey=0 ;;
+			38)
+				if [ $((i + 2)) -lt "$n" ] && [ "${p[$((i + 1))]}" = 5 ]; then
+					if [ "${p[$((i + 2))]}" = 240 ]; then grey=1; else grey=0; fi
+					i=$((i + 2))
+				elif [ $((i + 4)) -lt "$n" ] && [ "${p[$((i + 1))]}" = 2 ]; then
+					grey=0
+					i=$((i + 4))
+				fi
+				;;
+			48)
+				if [ $((i + 2)) -lt "$n" ] && [ "${p[$((i + 1))]}" = 5 ]; then
+					i=$((i + 2))
+				elif [ $((i + 4)) -lt "$n" ] && [ "${p[$((i + 1))]}" = 2 ]; then
+					i=$((i + 4))
+				fi
+				;;
+			3[0-7] | 9[0-7]) grey=0 ;;
+			esac
+			i=$((i + 1))
+		done
+	done
+	[ "$grey" = 1 ]
+}
 
 # ck_state SLUG [PANE]: prints one of  busy | typed | idle | gone
-#   busy  a turn is running (spinner line, "esc to interrupt" or "Running N shell command"),
+#   busy  a turn is running (spinner line, "esc to interrupt", "Running N shell command",
+#         or grey prompt), a dialog/question or unknown content is below the prompt,
 #         or the pane is blank / has no prompt visible
 #   typed the input box holds text (on the last prompt line or between it and the bottom rule);
 #         never type over it
-#   idle  empty input box, no turn running
+#   idle  empty input box (after stripping any suggestion), no turn running, and only the box
+#         rule, status line and footer lines below the prompt
 #   gone  the session or pane does not exist
 ck_state() {
-	local pane tail match line_no prompt after rule_no
-	if [ -z "${2:-}" ]; then
-		ck_tmux "$1" has-session -t "=$CK_SESSION" 2>/dev/null || { echo gone; return 0; }
-	fi
-	pane=$(ck_pane "$@") || { echo gone; return 0; }
-	tail=$(printf '%s\n' "$pane" | { grep -v '^[[:space:]]*$' || true; } | tail -12)
-	if printf '%s\n' "$tail" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then echo busy; return 0; fi
-	match=$(printf '%s\n' "$tail" | { grep -En "^${CK_PROMPT_RE}" || true; } | tail -1)
+	local raw plain tail_num tail_plain match tail_idx rest_match raw_line_no
+	local non_prompt raw_prompt prefix rest rest_clean after rule_no inside below
+	local first_below below_rest below_count
+	raw=$(ck_pane_raw "$@") || { echo gone; return 0; }
+	plain=$(printf '%s\n' "$raw" | ck_strip)
+	tail_num=$(printf '%s\n' "$plain" | { grep -nv '^[[:space:]]*$' || true; } | tail -12)
+	if [ -z "$tail_num" ]; then echo busy; return 0; fi
+	match=$(printf '%s\n' "$tail_num" | { grep -En "^[0-9]+:${CK_PROMPT_RE}" || true; } | tail -1)
 	if [ -z "$match" ]; then echo busy; return 0; fi   # blank pane or no prompt visible (dialog, startup, mid-redraw)
-	line_no=${match%%:*}
-	prompt=${match#*:}
-	if ! printf '%s\n' "$prompt" | grep -Eq "^${CK_PROMPT_RE}[[:space:]]*$"; then echo typed; return 0; fi
-	after=$(printf '%s\n' "$tail" | tail -n +"$((line_no + 1))")
+	tail_idx=${match%%:*}
+	rest_match=${match#*:}
+	raw_line_no=${rest_match%%:*}
+	tail_plain=$(printf '%s\n' "$tail_num" | sed 's/^[0-9]*://')
+
+	# Look for busy signs in the full text of the last 12 non-blank lines, excluding the prompt
+	# line itself so a suggestion containing "esc to interrupt" is not taken as busy.
+	non_prompt=$(printf '%s\n' "$tail_plain" | sed "${tail_idx}d")
+	if printf '%s\n' "$non_prompt" | grep -Eq '… \([0-9]+(h|m|s)|esc to interrupt|Running [0-9]+ shell command'; then
+		echo busy; return 0
+	fi
+
+	# A grey prompt character marks a running turn or an earlier user message in scrollback.
+	raw_prompt=$(printf '%s\n' "$raw" | sed -n "${raw_line_no}p")
+	prefix=${raw_prompt%%"$CK_PROMPT"*}
+	if ck_prefix_is_grey "$prefix"; then echo busy; return 0; fi
+
+	# Below the prompt: optional bottom box rule, then only the status line and lines under it.
+	after=$(printf '%s\n' "$tail_plain" | tail -n +"$((tail_idx + 1))")
 	rule_no=$(printf '%s\n' "$after" | { grep -En '^[[:space:]]*(─[[:space:]]*){3,}$' || true; } | sed -n '1s/:.*//p')
-	if [ -n "$rule_no" ] && [ "$rule_no" -gt 1 ]; then echo typed; return 0; fi
+	inside=
+	if [ -n "$rule_no" ]; then
+		if [ "$rule_no" -gt 1 ]; then
+			inside=$(printf '%s\n' "$after" | sed -n "1,$((rule_no - 1))p")
+		fi
+		below=$(printf '%s\n' "$after" | tail -n +"$((rule_no + 1))")
+	else
+		below=$after
+	fi
+
+	if [ -n "$below" ]; then
+		if printf '%s\n' "$below" | grep -Eq '^[[:space:]]*[0-9]+\.[[:space:]]|^[[:space:]]*[●✻✶]'; then
+			echo busy; return 0
+		fi
+		first_below=$(printf '%s\n' "$below" | sed -n '1p')
+		below_rest=$(printf '%s\n' "$below" | tail -n +2)
+		below_count=$(printf '%s\n' "$below" | wc -l | tr -d ' ')
+		if printf '%s\n' "$first_below" | grep -Eq 'ctx ([0-9]+%|\?)' &&
+			{ ! printf '%s\n' "$first_below" | grep -Eq '\?[[:space:]]*$' ||
+				printf '%s\n' "$first_below" | grep -Eq 'ctx \?[[:space:]]*$'; }; then
+			if [ "$below_count" -gt 4 ]; then echo busy; return 0; fi
+		elif printf '%s\n' "$first_below" | grep -Eq '^[[:space:]]+[^[:space:]].*( \| | · )' &&
+			! printf '%s\n' "$first_below" | grep -Eq '\?[[:space:]]*$'; then
+			if [ "$below_count" -gt 4 ]; then echo busy; return 0; fi
+		elif printf '%s\n' "$first_below" | grep -Eq '^[[:space:]]*(⏵|⏸|\? for shortcuts|Context left until auto-compact|Auto-compact)|shift\+tab to cycle'; then
+			if [ "$below_count" -gt 3 ]; then echo busy; return 0; fi
+		else
+			echo busy; return 0
+		fi
+		if [ -n "$below_rest" ] && printf '%s\n' "$below_rest" | grep -Eq '\?[[:space:]]*$'; then
+			echo busy; return 0
+		fi
+	fi
+
+	if [ -n "$inside" ]; then
+		if printf '%s\n' "$inside" | grep -Eq '^[[:space:]]*[0-9]+\.[[:space:]]|\?[[:space:]]*$'; then
+			echo busy; return 0
+		fi
+		echo typed; return 0
+	fi
+
+	# Strip dim or grey suggestion spans only behind the prompt character on the prompt line.
+	# A grey span containing another escape is kept so mixed typed+grey text fails safe as typed.
+	rest=${raw_prompt#*"$CK_PROMPT"}
+	rest_clean=$(printf '%s\n' "$rest" |
+		sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[38;5;240m[^\x1b]*\x1b\\[(39|0)m//g' |
+		ck_strip)
+	if ! printf '%s\n' "$rest_clean" | grep -Eq '^[[:space:]]*$'; then echo typed; return 0; fi
 	echo idle
+}
+
+# Safe lock file path for a session slug (readable prefix + checksum prevents collisions).
+ck_lock_path() {
+	local slug=$1 safe hash
+	safe=$(printf '%s' "$slug" | LC_ALL=C tr -c 'A-Za-z0-9_-' '_' | cut -c1-40)
+	hash=$(printf '%s' "$slug" | cksum | awk '{print $1 "-" $2}')
+	printf '%s/%s-%s.lock\n' "$CK_LOCK_DIR" "$safe" "$hash"
+}
+
+# Return 0 if PID is alive (or owned by another user, fail safe); 1 if gone.
+ck_pid_alive() {
+	local pid=$1 err rc=0
+	case $pid in '' | *[!0-9]*) return 1 ;; esac
+	err=$(kill -0 "$pid" 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ]; then return 0; fi
+	case $err in *[Pp]ermit* | *EPERM*) return 0 ;; esac
+	return 1
+}
+
+# Interruptible sleep so signal traps (HUP/INT/TERM) can release locks without delay.
+ck_sleep() {
+	[ "${1:-0}" != 0 ] || return 0
+	sleep "$1" &
+	_CK_SLEEP_PID=$!
+	wait "$_CK_SLEEP_PID" 2>/dev/null || true
+	_CK_SLEEP_PID=
+}
+
+# Create FILE with this process's id in it, only if it isn't there: 0 for exactly one of several callers at once.
+# The shell does this itself in one step (noclobber); `mkdir` as a lock depends on how the system's mkdir is written.
+ck_claim() { (set -C; printf '%s\n' "$$" > "$1") 2>/dev/null; }
+
+# Release the lock owned by this process (idempotent).
+ck_lock_release() {
+	local lock=${_CK_LOCKED_PATH:-} owner
+	if [ -n "${_CK_SLEEP_PID:-}" ]; then
+		kill "$_CK_SLEEP_PID" 2>/dev/null || true
+		_CK_SLEEP_PID=
+	fi
+	[ -n "$lock" ] || return 0
+	_CK_LOCKED_PATH=
+	owner=$(cat "$lock" 2>/dev/null || true)
+	if [ -z "$owner" ] || [ "$owner" = "$$" ]; then rm -f "$lock" 2>/dev/null || true; fi
+}
+
+# Acquire the per-session lock for SLUG: a file with the owner's process id.
+# Returns: 0 acquired (or already held by parent via CK_LOCK_HELD/CK_LOCK_PID),
+#          1 held by another live process (one line on stderr),
+#          2 lock folder cannot be created or written (error on stderr).
+ck_lock_acquire() {
+	local slug=$1 lock owner take
+	lock=$(ck_lock_path "$slug")
+	if [ "${CK_LOCK_HELD:-}" = "$lock" ] && [ -n "${CK_LOCK_PID:-}" ] &&
+		[ "$(cat "$lock" 2>/dev/null || true)" = "$CK_LOCK_PID" ]; then
+		return 0
+	fi
+	if ! mkdir -p "$CK_LOCK_DIR" 2>/dev/null; then
+		echo "$slug: cannot create lock folder $CK_LOCK_DIR" >&2
+		return 2
+	fi
+	if ck_claim "$lock"; then
+		_CK_LOCKED_PATH=$lock
+		if [ "$(cat "$lock" 2>/dev/null || true)" = "$$" ]; then return 0; fi
+		ck_lock_release   # a full disk: created, but nothing in it
+		echo "$slug: cannot write lock in $CK_LOCK_DIR" >&2
+		return 2
+	fi
+	owner=$(cat "$lock" 2>/dev/null || true)
+	if [ -z "$owner" ]; then   # just created (its owner writes the id next), or just released
+		sleep 0.1
+		owner=$(cat "$lock" 2>/dev/null || true)
+	fi
+	if [ -z "$owner" ] && [ ! -e "$lock" ]; then
+		if [ ! -w "$CK_LOCK_DIR" ]; then echo "$slug: cannot create lock in $CK_LOCK_DIR" >&2; return 2; fi
+		echo "$slug: lock was just released, not compacting" >&2
+		return 1
+	fi
+	case $owner in *[!0-9]*) echo "$slug: $lock has no process id in it, not compacting" >&2; return 1 ;; esac
+	if [ -n "$owner" ] && ck_pid_alive "$owner"; then
+		echo "$slug: lock held by pid $owner, not compacting" >&2
+		return 1
+	fi
+	if [ -z "$owner" ] && [ -z "$(find "$lock" -mmin +1 2>/dev/null || true)" ]; then
+		echo "$slug: lock held by another process, not compacting" >&2
+		return 1
+	fi
+	# Its owner is gone. Only the one who claims the takeover replaces the lock, and only while it still names that
+	# owner: somebody else may have taken it over, or released it, since it was read.
+	take=$lock.takeover-${owner:-none}
+	if ck_claim "$take"; then
+		if [ -e "$lock" ] && [ "$(cat "$lock" 2>/dev/null || true)" = "$owner" ] &&
+			printf '%s\n' "$$" > "$lock.new-$$" 2>/dev/null && mv -f "$lock.new-$$" "$lock" 2>/dev/null; then
+			rm -f "$take"
+			_CK_LOCKED_PATH=$lock
+			return 0
+		fi
+		rm -f "$take" "$lock.new-$$"
+	elif [ -n "$(find "$take" -mmin +1 2>/dev/null || true)" ]; then
+		rm -f "$take"   # left by a takeover that died halfway: the next try gets the lock
+	fi
+	echo "$slug: lock held by another process, not compacting" >&2
+	return 1
 }
 
 # ck_sessions: slugs to act on.

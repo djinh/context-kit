@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # compact-session SLUG [KEEP-INSTRUCTIONS]
 # Type "/compact <keep-instructions>" into a session's first-created tmux pane, but only when it is safe:
-# no turn running and an empty input box. A session cannot compact itself; a coordinator does it.
-# Exit: 0 sent, 2 no such session, 3 busy, 4 text in the input box, 5 keep-list too long.
+# no turn running and an empty input box (checked twice, CONTEXT_KIT_CONFIRM_SLEEP seconds apart).
+# A session cannot compact itself; a coordinator does it.
+# Exit: 0 sent, 2 no such session, 3 busy or locked, 4 text in the input box, 5 keep-list too long, 6 lock error.
 # Control characters (newlines, tabs, ESC, ...) in keep instructions are sent as spaces.
 case ${1:-} in
 -h | --help)
@@ -17,23 +18,47 @@ here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 slug=${1:?usage: compact-session SLUG [KEEP-INSTRUCTIONS]}
 keep=${2:-}
 keep=${keep//[[:cntrl:]]/ }
+confirm_sleep=${CONTEXT_KIT_CONFIRM_SLEEP:-1}
+
+trap 'ck_lock_release' EXIT
+trap 'ck_lock_release; exit 129' HUP
+trap 'ck_lock_release; exit 130' INT
+trap 'ck_lock_release; exit 143' TERM
+
+lock_rc=0
+ck_lock_acquire "$slug" || lock_rc=$?
+case $lock_rc in
+0) ;;
+1) exit 3 ;;
+*) exit 6 ;;
+esac
 
 pane=$(ck_pane_id "$slug") || pane=
 if [ -z "$pane" ]; then echo "$slug: no tmux session" >&2; exit 2; fi
 
-state=$(ck_state "$slug" "$pane")
-case $state in
-	gone)  echo "$slug: no tmux session" >&2; exit 2 ;;
-	busy)  echo "$slug is busy, not compacting" >&2; exit 3 ;;
-	typed) echo "$slug: input box has text, not typing over it" >&2; exit 4 ;;
-esac
+check_idle() {
+	local state
+	state=$(ck_state "$slug" "$pane")
+	case $state in
+		gone)  echo "$slug: no tmux session" >&2; exit 2 ;;
+		busy)  echo "$slug is busy, not compacting" >&2; exit 3 ;;
+		typed) echo "$slug: input box has text, not typing over it" >&2; exit 4 ;;
+		idle)  ;;
+		*)     echo "$slug is busy, not compacting" >&2; exit 3 ;;
+	esac
+}
+
+check_idle
 # A long line is taken by the input box as pasted text and "/compact" then stops being a command.
 # Keep the list short and point at files for detail.
 if [ "${#keep}" -gt 800 ]; then
 	echo "keep-list is ${#keep} characters (max 800); shorten it and point at a file" >&2; exit 5
 fi
 ctx=$(ck_ctx "$slug" "$pane")
+ck_sleep "$confirm_sleep"
+check_idle   # the last thing before typing: nothing slow in between
+
 ck_tmux "$slug" send-keys -t "$pane" -l "/compact $keep"
-sleep 1
+ck_sleep 1
 ck_tmux "$slug" send-keys -t "$pane" Enter
 ck_log "$slug compact sent (ctx ${ctx:-?}% before)" || echo "compact-session: could not write the log in $CK_LOG_DIR" >&2
