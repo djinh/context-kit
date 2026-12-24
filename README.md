@@ -53,7 +53,7 @@ flowchart LR
 | systemd examples | `systemd/` | Session unit, sweep service and timer |
 | Tests | `tests/run.sh` | Offline tests on fake tmux panes |
 
-Needs: bash, tmux, jq, GNU sed/grep/readlink. systemd is optional (cron or a loop works too).
+Needs: bash, tmux, jq, GNU sed/grep/readlink (and `timeout` or GNU coreutils `gtimeout` for the `CONTEXT_KIT_TRACKER_CMD` time limit). systemd is optional (cron or a loop works too).
 
 ## Install
 
@@ -114,6 +114,12 @@ systemctl --user enable --now context-kit-sweep.timer           # coordinator ho
 Sessions you start another way work too, as long as each is in its own tmux socket named
 `<prefix><slug>` with a session called `main`.
 
+In `context-kit-sweep.service`, `ctx-watch` runs in `ExecStopPost=` without `-`. That way
+`ctx-watch` still runs when `compact-sweep` fails, and a non-zero exit from either `compact-sweep`
+or `ctx-watch` (exit 1 when a session is at or above `CONTEXT_KIT_WARN_CTX`) marks the oneshot unit
+failed (visible in `systemctl --user --failed` and triggering `OnFailure=`), without losing a
+sweep failure when `ctx-watch` exits 0.
+
 ## Configuration
 
 All optional. Scripts read the `CONTEXT_KIT_*` variables from their environment; the hooks read them from
@@ -123,7 +129,7 @@ the environment of the Claude Code process.
 |----------|---------|---------|---------|
 | `CONTEXT_KIT_NOTES` | `NOTES.md` | hooks | Notes file the hooks name (relative to the working dir, or absolute) |
 | `CONTEXT_KIT_TRACKER_HINT` | unset | SessionStart hook | Text for an optional tracker step, e.g. `call the tracker's "my open items" tool` |
-| `CONTEXT_KIT_TRACKER_CMD` | unset | SessionStart hook | Optional shell command whose output (first 40 lines, 10 s limit) is shown as open items |
+| `CONTEXT_KIT_TRACKER_CMD` | unset | SessionStart hook | Optional shell command whose output (first 40 lines; 10 s limit when `timeout` or `gtimeout` is installed) is shown as open items |
 | `CONTEXT_KIT_STATE_DIR` | `~/.local/state/context-kit` | hooks | Compaction log and per-session markers |
 | `CONTEXT_KIT_SOCKET_PREFIX` | `cs-` | scripts | tmux socket = prefix + slug |
 | `CONTEXT_KIT_TMUX_SESSION` | `main` | scripts | tmux session name inside each socket |
@@ -141,7 +147,7 @@ the environment of the Claude Code process.
 | `CONTEXT_KIT_SETTLE_SLEEP` | `15` | boundary | Seconds to wait after sending `/compact` |
 | `CONTEXT_KIT_POLL_SLEEP` | `8` / `10` | boundary | Seconds between checks while waiting for the compaction |
 | `CONTEXT_KIT_PROMPT_CHAR` | `❯` | scripts | Input-box prompt character |
-| `CONTEXT_KIT_DRY_RUN` | unset | sweep | Print instead of compacting |
+| `CONTEXT_KIT_DRY_RUN` | unset | sweep | Print instead of compacting (empty, `0`, `false`, `no` and `off` are off; anything else is on) |
 | `CONTEXT_KIT_SESSION_DIR` | `~/.config/context-kit/sessions` | session-run | Per-session `.env` files |
 
 ### Tracker (optional)
@@ -167,7 +173,7 @@ example a task-tracker MCP server: set `CONTEXT_KIT_TRACKER_HINT` to tell the ag
 - `/compact` is typed text: keep-lists are limited to 800 characters.
 - A compaction summary is still lossy. The kit makes the loss harmless only if agents really keep their notes current.
 - Hooks cannot make an agent read the notes file; they remind it.
-- Tested with tmux 3.5 and bash 5 on Linux, Claude Code 2.1.348. macOS needs GNU sed/grep/readlink or edits.
+- Tested with tmux 3.5 and bash 5 on Linux, Claude Code 2.1.348. macOS needs GNU sed/grep/readlink (and `gtimeout` from coreutils for the tracker time limit) or edits.
 - Only for sessions you own: never use it to type into someone else's session.
 
 ## Development

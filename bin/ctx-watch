@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ctx-watch
 # Watchdog: print one line per session at or above CONTEXT_KIT_WARN_CTX (default 70%).
-# Exit 1 if there is any such line, so a timer or the coordinator can alert on it.
+# Exit: 0 none at or above threshold, 1 any such line (so a timer or the coordinator can alert on it), 2 tmux not found.
 # A session this full should be compacted at its next clean point (compact-boundary).
 # With -a, print every session with its ctx and state.
 case ${1:-} in
@@ -14,6 +14,7 @@ set -uo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh
 . "$here/../lib/lib.sh"
+ck_check_tmux || exit 2
 all=0; [ "${1:-}" = "-a" ] && all=1
 hit=0
 while IFS= read -r slug <&3; do

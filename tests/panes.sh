@@ -11,6 +11,9 @@ panes=$root/tests/panes
 ck_pane_raw() {
 	cat "$panes/$1.pane"
 }
+ck_pane_in_mode() {
+	echo 0
+}
 
 pass=0
 fail=0
@@ -54,6 +57,19 @@ check_pane old-dim              idle  45
 check_pane blank                busy  ""
 check_pane ctx-over-100         idle  ""
 check_pane grey-prompt-only     busy  45
+
+got_state=$(set -euo pipefail; ck_pane_in_mode() { echo 1; }; ck_state idle %0)
+if [ "$got_state" = busy ]; then
+	ok "pane idle in copy mode (busy)"
+else
+	bad "pane idle in copy mode" "expected 'busy', got '$got_state'"
+fi
+got_state=$(set -euo pipefail; ck_pane_in_mode() { return 1; }; ck_state idle %0)
+if [ "$got_state" = busy ]; then
+	ok "pane idle with unreadable pane_in_mode (busy)"
+else
+	bad "pane idle unreadable pane_in_mode" "expected 'busy', got '$got_state'"
+fi
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

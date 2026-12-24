@@ -4,7 +4,7 @@
 # Otherwise it waits for the session to be idle, types /compact with the keep-list, waits for the
 # compaction to finish and logs ctx before and after.
 # Keep-list: $CONTEXT_KIT_KEEP_DIR/SLUG.txt, else _generic.txt, else a built-in generic text.
-# Exit: 0 done or below threshold, 1 stayed busy or blocked, 2 no ctx reading, 3 compact-session or lock failed, 4 compaction not confirmed.
+# Exit: 0 done or below threshold, 1 stayed busy or blocked, 2 no ctx reading, 3 compact-session or lock failed, 4 compaction not confirmed, 5 tmux not found.
 case ${1:-} in
 -h | --help)
 	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -21,6 +21,8 @@ tries=${CONTEXT_KIT_TRIES:-6}          # attempts while the session is busy or b
 retry=${CONTEXT_KIT_RETRY_SLEEP:-20}   # seconds between attempts
 settle=${CONTEXT_KIT_SETTLE_SLEEP:-15} # seconds to wait after sending /compact
 poll=${CONTEXT_KIT_POLL_SLEEP:-}       # seconds between checks while waiting (defaults: 8 / 10)
+
+ck_check_tmux || exit 5
 
 trap 'ck_lock_release' EXIT
 trap 'ck_lock_release; exit 129' HUP
@@ -52,7 +54,7 @@ for ((i = 0; i < tries; i++)); do
 	if [ "$before" -lt "$CK_MIN" ]; then
 		ck_log "$slug boundary at ${before}%: below ${CK_MIN}%, no compaction. $note"; exit 0
 	fi
-	CK_LOCK_HELD=$_CK_LOCKED_PATH CK_LOCK_PID=$$ "$here/compact-session" "$slug" "$keep"
+	CK_LOCK_HELD=$_CK_LOCKED_PATH CK_LOCK_OWNER=$_CK_LOCKED_OWNER "$here/compact-session" "$slug" "$keep"
 	rc=$?
 	case $rc in
 	0) ok=1; break ;;

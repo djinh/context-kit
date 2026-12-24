@@ -4,7 +4,7 @@
 # if it is idle with an empty input box and ctx >= CONTEXT_KIT_MIN_CTX, run compact-boundary.
 # Never touches sessions in CONTEXT_KIT_SKIP, sessions with typed text, or busy sessions.
 # Meant to run periodically (see systemd/). Set CONTEXT_KIT_DRY_RUN=1 to only print what it would do.
-# Exit: 0 when every compaction it started succeeded, 1 when any failed.
+# Exit: 0 when every compaction it started succeeded, 1 when any failed, 2 tmux not found.
 case ${1:-} in
 -h | --help)
 	awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -15,7 +15,13 @@ set -uo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 # shellcheck source=../lib/lib.sh
 . "$here/../lib/lib.sh"
+ck_check_tmux || exit 2
 skip=" ${CONTEXT_KIT_SKIP:-} "
+# Empty, 0, false, no and off disable dry run; anything else enables it (fail safe on unknown words).
+dry_run=1
+case $(printf '%s' "${CONTEXT_KIT_DRY_RUN:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]') in
+'' | 0 | false | no | off) dry_run=0 ;;
+esac
 failed=0
 while IFS= read -r slug <&3; do
 	[ -n "$slug" ] || continue
@@ -25,7 +31,7 @@ while IFS= read -r slug <&3; do
 	[ "$ctx" -ge "$CK_MIN" ] || continue
 	state=$(ck_state "$slug")
 	if [ "$state" != idle ]; then echo "$slug: ctx ${ctx}%, $state, skipped"; continue; fi
-	if [ -n "${CONTEXT_KIT_DRY_RUN:-}" ]; then echo "$slug: ctx ${ctx}%, idle, would compact"; continue; fi
+	if [ "$dry_run" = 1 ]; then echo "$slug: ctx ${ctx}%, idle, would compact"; continue; fi
 	"$here/compact-boundary" "$slug" "sweep ${ctx}%" 2>&1 | tail -1
 	rc=${PIPESTATUS[0]}
 	if [ "$rc" -ne 0 ]; then

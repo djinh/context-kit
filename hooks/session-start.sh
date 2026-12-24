@@ -32,7 +32,27 @@ if [ -n "${CONTEXT_KIT_TRACKER_HINT:-}" ]; then
 	echo "Then: $CONTEXT_KIT_TRACKER_HINT"
 fi
 if [ -n "${CONTEXT_KIT_TRACKER_CMD:-}" ]; then
-	out=$(timeout 10 bash -c "$CONTEXT_KIT_TRACKER_CMD" 2>&1 | head -40)
-	[ -n "$out" ] && printf 'Open items from the tracker:\n%s\n' "$out"
+	# Prefer timeout, then gtimeout (GNU coreutils on macOS), else run without a limit of our own.
+	# Drop stderr so shell errors never enter the agent's context.
+	tcmd=
+	if command -v timeout >/dev/null 2>&1; then
+		tcmd=timeout
+	elif command -v gtimeout >/dev/null 2>&1; then
+		tcmd=gtimeout
+	fi
+	rc=0
+	if [ -n "$tcmd" ]; then
+		out=$("$tcmd" 10 bash -c "$CONTEXT_KIT_TRACKER_CMD" 2>/dev/null) || rc=$?
+	else
+		out=$(bash -c "$CONTEXT_KIT_TRACKER_CMD" 2>/dev/null) || rc=$?
+	fi
+	if [ -n "$tcmd" ] && [ "$rc" -eq 124 ]; then
+		echo "Tracker command timed out (10 s)."
+	elif [ "$rc" -ne 0 ]; then
+		echo "Tracker command failed (exit $rc)."
+	elif [ -n "$out" ]; then
+		printf 'Open items from the tracker:\n'
+		printf '%s\n' "$out" | head -40
+	fi
 fi
 exit 0
