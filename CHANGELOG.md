@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- `ck_state`: treat a pane as `busy` when tmux `#{pane_in_mode}` is non-zero (e.g. copy mode) or
+  cannot be read, so keystrokes are not sent to tmux instead of the session.
+
+- `ck_log`, `compact-boundary` and `compact-session`: when `compact.log` cannot be written, print
+  one warning line on stderr and return 0 so a finished compaction still reports its own exit code.
+
+- `ck_check_tmux`, `compact-sweep`, `ctx-watch`, `compact-session` and `compact-boundary`: verify
+  that the first word of `CONTEXT_KIT_TMUX` exists before running, printing an error on stderr and
+  exiting with a dedicated code (`2` in `compact-sweep`/`ctx-watch`, `5` in `compact-boundary`,
+  `7` in `compact-session`); finding no sessions with a working tmux stays exit 0.
+
+- `hooks/session-start.sh`: use `timeout`, else `gtimeout`, else run `CONTEXT_KIT_TRACKER_CMD`
+  without a limit of its own; drop stderr so shell errors never enter agent context, and report a
+  failed or timed-out tracker in one line after whatever it printed, with exit 0.
+
+- `systemd/context-kit-sweep.service`: remove `-` from `ExecStopPost=ctx-watch` so a watchdog alert
+  marks the oneshot unit failed (`systemctl --user --failed`, `OnFailure=`) while still running
+  after a `compact-sweep` failure without clearing it.
+
+- `session-run`: resolve `DIR` with `pwd -P` when locating the transcript file so symlinked working
+  directories resume the existing session instead of starting anew.
+
+- `compact-sweep`: treat empty, `0`, `false`, `no` and `off` (case-insensitively) as disabling
+  `CONTEXT_KIT_DRY_RUN`, and any other value as enabling it.
+
+- `hooks/common.sh`: accept any JSON whitespace (including tabs, CR and line breaks) around `:` in
+  the no-`jq` fallback; document that nested keys of the same name are not supported.
+
+- Lock files: store the owner's start time beside its PID on one line (clock ticks since boot on
+  Linux, `ps -o lstart=` in UTC elsewhere), and take over a lock whose PID belongs to a different
+  process; fall back to PID alone when the start time is absent or unreadable.
+
+- `statusline.sh`: print `ctx ?` on empty input as well as non-JSON input.
+
+- Tests: cover copy-mode and unreadable `pane_in_mode`, unwritable log dir in `compact-boundary`
+  and `compact-sweep`, missing `tmux`, `session-start.sh` without `timeout` / with `gtimeout` /
+  with a failing tracker, symlinked `DIR` in `session-run`, `CONTEXT_KIT_DRY_RUN` values, hooks
+  without `jq` and multiline JSON, lock PID reuse and start-time checks, `compact-boundary` busy
+  then idle / still compacting / missing ctx afterwards, `pre-compact.sh` with unwritable state
+  dir, `compact-sweep` missing/below-minimum ctx, and `statusline.sh` non-JSON/empty/no-`jq`.
+
 - `ck_pane` and `ck_ctx`: keep grey/dim text outside the prompt line so grey status lines
   (including split spans) are read again; read `ctx NN%` only below the last prompt line (or in
   the last 12 non-blank lines when no prompt is visible) and ignore values above 100.

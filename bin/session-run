@@ -33,8 +33,9 @@ cd -- "$DIR" || { echo "session-run: no directory $DIR" >&2; exit 1; }
 args=()
 [ -n "$MODEL" ] && args+=(--model "$MODEL")
 [ -n "$EXTRA_ARGS" ] && { read -r -d '' -a extra <<< "$EXTRA_ARGS" || :; args+=("${extra[@]}"); }
-# Claude Code stores transcripts under ~/.claude/projects/<cwd with / and . replaced by ->/<id>.jsonl
-proj=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$PWD" | tr '/.' '--')
+# Claude Code stores transcripts under ~/.claude/projects/<physical cwd with / and . replaced by ->/<id>.jsonl
+phys=$(pwd -P)
+proj=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$phys" | tr '/.' '--')
 if [ -f "$proj/$SESSION_ID.jsonl" ]; then
 	exec claude --resume "$SESSION_ID" --name "$slug" "${args[@]}"
 else

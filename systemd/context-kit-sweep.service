@@ -8,4 +8,7 @@ Type=oneshot
 Environment=CONTEXT_KIT_MIN_CTX=20
 Environment=CONTEXT_KIT_SKIP=coordinator
 ExecStart=%h/context-kit/bin/compact-sweep
-ExecStopPost=-%h/context-kit/bin/ctx-watch
+# ExecStopPost= runs even when compact-sweep fails, and without '-' its exit 1 alert marks this
+# oneshot unit failed (showing in `systemctl --user --failed` and triggering OnFailure=) without
+# clearing a compact-sweep failure when ctx-watch exits 0.
+ExecStopPost=%h/context-kit/bin/ctx-watch
