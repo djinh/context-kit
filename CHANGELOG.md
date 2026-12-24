@@ -15,7 +15,7 @@
 
 - `hooks/session-start.sh`: use `timeout`, else `gtimeout`, else run `CONTEXT_KIT_TRACKER_CMD`
   without a limit of its own; drop stderr so shell errors never enter agent context, and report a
-  failed or timed-out tracker in one line with exit 0.
+  failed or timed-out tracker in one line after whatever it printed, with exit 0.
 
 - `systemd/context-kit-sweep.service`: remove `-` from `ExecStopPost=ctx-watch` so a watchdog alert
   marks the oneshot unit failed (`systemctl --user --failed`, `OnFailure=`) while still running
@@ -30,9 +30,9 @@
 - `hooks/common.sh`: accept any JSON whitespace (including tabs, CR and line breaks) around `:` in
   the no-`jq` fallback; document that nested keys of the same name are not supported.
 
-- Lock files: store the owner's process start time (`LC_ALL=C ps -o lstart= -p PID`) beside its
-  PID on one line, and take over a lock whose PID belongs to a different process; fall back to PID
-  alone when the start time is absent or unreadable.
+- Lock files: store the owner's start time beside its PID on one line (clock ticks since boot on
+  Linux, `ps -o lstart=` in UTC elsewhere), and take over a lock whose PID belongs to a different
+  process; fall back to PID alone when the start time is absent or unreadable.
 
 - `statusline.sh`: print `ctx ?` on empty input as well as non-JSON input.
 

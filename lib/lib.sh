@@ -273,11 +273,21 @@ ck_pid_alive() {
 	return 1
 }
 
-# Print PID's start time (one trimmed line, LC_ALL=C) as given by ps, or return 1 if unreadable.
+# Print when PID started, on one line, or return 1 if that can't be read. Every caller must get the same text for the
+# same process, whatever its time zone, so Linux gives the clock ticks since boot ("ticks N", field 22 of
+# /proc/PID/stat), which don't move when the clock is set either; elsewhere it is ps's date, in UTC.
 ck_pid_start() {
 	local pid=$1 s
 	case $pid in '' | *[!0-9]*) return 1 ;; esac
-	s=$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+	if [ -r /proc/self/stat ]; then
+		s=$( { cat "/proc/$pid/stat"; } 2>/dev/null) || return 1
+		s=${s##*) }   # the command name before it may hold spaces and parentheses
+		s=$(printf '%s\n' "$s" | awk 'NR == 1 { print $20 }')
+		case $s in '' | *[!0-9]*) return 1 ;; esac
+		printf 'ticks %s\n' "$s"
+		return 0
+	fi
+	s=$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
 	s=${s%%$'\n'*}
 	s=${s#"${s%%[![:space:]]*}"}
 	s=${s%"${s##*[![:space:]]}"}

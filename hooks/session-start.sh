@@ -46,13 +46,15 @@ if [ -n "${CONTEXT_KIT_TRACKER_CMD:-}" ]; then
 	else
 		out=$(bash -c "$CONTEXT_KIT_TRACKER_CMD" 2>/dev/null) || rc=$?
 	fi
+	if [ -n "$out" ]; then
+		printf 'Open items from the tracker:\n'
+		printf '%s\n' "$out" | head -40
+	fi
+	# Said beside the output, not instead of it: the list may be incomplete.
 	if [ -n "$tcmd" ] && [ "$rc" -eq 124 ]; then
 		echo "Tracker command timed out (10 s)."
 	elif [ "$rc" -ne 0 ]; then
 		echo "Tracker command failed (exit $rc)."
-	elif [ -n "$out" ]; then
-		printf 'Open items from the tracker:\n'
-		printf '%s\n' "$out" | head -40
 	fi
 fi
 exit 0

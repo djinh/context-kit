@@ -451,8 +451,20 @@ nofile "nothing typed after SIGTERM during confirm pause" "$tmp/recv-lockfail"
 sleep 60 &
 live_pid=$!
 live_start=$(ck_pid_start "$live_pid")
+if [ -n "$live_start" ]; then ok "start time of a process is readable"; else bad "start time of a process is readable" "empty"; fi
+check "start time doesn't depend on the time zone" "$(TZ=UTC0 ck_pid_start "$live_pid")" "$(TZ=EST5 ck_pid_start "$live_pid")"
+case $live_start in ticks*)   # Linux: the name in /proc/PID/stat may hold spaces and parentheses
+	cp "$BASH" "$tmp/a) b (c"
+	"$tmp/a) b (c" -c 'kill -STOP $$' &
+	odd_pid=$!
+	sleep 0.3
+	check "start time of a process with parentheses in its name" "ticks $(sed 's/.*) //' "/proc/$odd_pid/stat" | cut -d' ' -f20)" "$(ck_pid_start "$odd_pid")"
+	case $(cat "/proc/$odd_pid/stat") in *"(a) b (c)"*) ok "that process has the odd name" ;; *) bad "that process has the odd name" "$(cat "/proc/$odd_pid/stat")" ;; esac
+	kill -KILL "$odd_pid" 2>/dev/null || true
+	wait "$odd_pid" 2>/dev/null || true ;;
+esac
 reuse_wrong=$(ck_lock_path reuse_wrong)
-printf '%s %s\n' "$live_pid" "Thu Jan  1 00:00:00 1970" > "$reuse_wrong"
+printf '%s %s9\n' "$live_pid" "$live_start" > "$reuse_wrong"
 (ck_lock_acquire reuse_wrong 2>/dev/null; rc=$?; ck_lock_release; exit "$rc")
 check "lock with living PID and wrong start time is taken over" 0 $?
 reuse_right=$(ck_lock_path reuse_right)
@@ -522,6 +534,9 @@ case $out in *"not found"*) bad "session-start without timeout leaked shell erro
 out=$(echo '{"session_id":"x","source":"resume"}' | PATH=$tmp/notimeout CONTEXT_KIT_TRACKER_CMD="echo secret-err >&2; exit 2" "$root/hooks/session-start.sh"); rc=$?
 check "session-start failing tracker exits 0" 0 "$rc"
 case $out in *"Tracker command failed (exit 2)."*) ok "session-start reports failing tracker in one line" ;; *) bad "session-start failing tracker" "$out" ;; esac
+out=$(echo '{"session_id":"x","source":"resume"}' | PATH=$tmp/notimeout CONTEXT_KIT_TRACKER_CMD="echo P-1 open; exit 1" "$root/hooks/session-start.sh")
+case $out in *"P-1 open"*"Tracker command failed (exit 1)."*) ok "session-start shows what a failing tracker printed" ;; *) bad "session-start failing tracker output" "$out" ;; esac
+out=$(echo '{"session_id":"x","source":"resume"}' | PATH=$tmp/notimeout CONTEXT_KIT_TRACKER_CMD="echo secret-err >&2; exit 2" "$root/hooks/session-start.sh")
 case $out in *"secret-err"*) bad "session-start leaked tracker stderr" "$out" ;; *) ok "session-start drops tracker stderr" ;; esac
 
 mkdir -p "$tmp/gtimeoutbin"
