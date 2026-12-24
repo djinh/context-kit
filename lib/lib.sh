@@ -222,7 +222,7 @@ ck_state() {
 	echo idle
 }
 
-# Safe lock directory path for a session slug (readable prefix + checksum prevents collisions).
+# Safe lock file path for a session slug (readable prefix + checksum prevents collisions).
 ck_lock_path() {
 	local slug=$1 safe hash
 	safe=$(printf '%s' "$slug" | LC_ALL=C tr -c 'A-Za-z0-9_-' '_' | cut -c1-40)
@@ -249,107 +249,77 @@ ck_sleep() {
 	_CK_SLEEP_PID=
 }
 
+# Create FILE with this process's id in it, only if it isn't there: 0 for exactly one of several callers at once.
+# The shell does this itself in one step (noclobber); `mkdir` as a lock depends on how the system's mkdir is written.
+ck_claim() { (set -C; printf '%s\n' "$$" > "$1") 2>/dev/null; }
+
 # Release the lock owned by this process (idempotent).
 ck_lock_release() {
-	local lock=${_CK_LOCKED_PATH:-} cur_pid
+	local lock=${_CK_LOCKED_PATH:-} owner
 	if [ -n "${_CK_SLEEP_PID:-}" ]; then
 		kill "$_CK_SLEEP_PID" 2>/dev/null || true
 		_CK_SLEEP_PID=
 	fi
 	[ -n "$lock" ] || return 0
 	_CK_LOCKED_PATH=
-	cur_pid=$(cat "$lock/pid" 2>/dev/null || true)
-	if [ -z "$cur_pid" ] || [ "$cur_pid" = "$$" ]; then
-		# Rename out of the way first so a concurrent stale-takeover probe cannot race with rm.
-		if mv "$lock" "$lock.rm.$$" 2>/dev/null; then
-			rm -rf "$lock.rm.$$" 2>/dev/null || true
-		else
-			rm -rf "$lock" 2>/dev/null || true
-		fi
-	fi
+	owner=$(cat "$lock" 2>/dev/null || true)
+	if [ -z "$owner" ] || [ "$owner" = "$$" ]; then rm -f "$lock" 2>/dev/null || true; fi
 }
 
-# Acquire the per-session mkdir lock for SLUG.
+# Acquire the per-session lock for SLUG: a file with the owner's process id.
 # Returns: 0 acquired (or already held by parent via CK_LOCK_HELD/CK_LOCK_PID),
 #          1 held by another live process (one line on stderr),
-#          2 lock directory cannot be created or written (error on stderr).
+#          2 lock folder cannot be created or written (error on stderr).
 ck_lock_acquire() {
-	local slug=$1 lock pid cur_pid
+	local slug=$1 lock owner take
 	lock=$(ck_lock_path "$slug")
 	if [ "${CK_LOCK_HELD:-}" = "$lock" ] && [ -n "${CK_LOCK_PID:-}" ] &&
-		[ "$(cat "$lock/pid" 2>/dev/null || true)" = "$CK_LOCK_PID" ]; then
+		[ "$(cat "$lock" 2>/dev/null || true)" = "$CK_LOCK_PID" ]; then
 		return 0
 	fi
 	if ! mkdir -p "$CK_LOCK_DIR" 2>/dev/null; then
-		echo "$slug: cannot create lock directory $CK_LOCK_DIR" >&2
+		echo "$slug: cannot create lock folder $CK_LOCK_DIR" >&2
 		return 2
 	fi
-	if mkdir "$lock" 2>/dev/null; then
+	if ck_claim "$lock"; then
 		_CK_LOCKED_PATH=$lock
-		if ! printf '%s\n' "$$" > "$lock/pid" 2>/dev/null; then
-			ck_lock_release
-			echo "$slug: cannot write lock in $CK_LOCK_DIR" >&2
-			return 2
-		fi
-		return 0
-	fi
-	if [ ! -d "$lock" ]; then
-		echo "$slug: cannot create lock in $CK_LOCK_DIR" >&2
+		if [ "$(cat "$lock" 2>/dev/null || true)" = "$$" ]; then return 0; fi
+		ck_lock_release   # a full disk: created, but nothing in it
+		echo "$slug: cannot write lock in $CK_LOCK_DIR" >&2
 		return 2
 	fi
-	# Lock exists: read owner pid (give a brand-new creator a moment to write it).
-	pid=$(cat "$lock/pid" 2>/dev/null || true)
-	if [ -z "$pid" ]; then
+	owner=$(cat "$lock" 2>/dev/null || true)
+	if [ -z "$owner" ]; then   # just created (its owner writes the id next), or just released
 		sleep 0.1
-		pid=$(cat "$lock/pid" 2>/dev/null || true)
+		owner=$(cat "$lock" 2>/dev/null || true)
 	fi
-	if [ -z "$pid" ]; then
-		if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null || true)" ] &&
-			mkdir "$lock/takeover.empty" 2>/dev/null; then
-			if [ ! -s "$lock/pid" ]; then
-				if printf '%s\n' "$$" > "$lock/pid.tmp.$$" 2>/dev/null &&
-					mv -f "$lock/pid.tmp.$$" "$lock/pid" 2>/dev/null; then
-					rmdir "$lock/takeover.empty" 2>/dev/null || true
-					_CK_LOCKED_PATH=$lock
-					return 0
-				fi
-				rm -f "$lock/pid.tmp.$$" 2>/dev/null || true
-				rmdir "$lock/takeover.empty" 2>/dev/null || true
-				echo "$slug: cannot update lock in $CK_LOCK_DIR" >&2
-				return 2
-			fi
-			rmdir "$lock/takeover.empty" 2>/dev/null || true
+	if [ -z "$owner" ] && [ ! -e "$lock" ]; then
+		if [ ! -w "$CK_LOCK_DIR" ]; then echo "$slug: cannot create lock in $CK_LOCK_DIR" >&2; return 2; fi
+		echo "$slug: lock was just released, not compacting" >&2
+		return 1
+	fi
+	case $owner in *[!0-9]*) echo "$slug: $lock has no process id in it, not compacting" >&2; return 1 ;; esac
+	if [ -n "$owner" ] && ck_pid_alive "$owner"; then
+		echo "$slug: lock held by pid $owner, not compacting" >&2
+		return 1
+	fi
+	if [ -z "$owner" ] && [ -z "$(find "$lock" -mmin +1 2>/dev/null || true)" ]; then
+		echo "$slug: lock held by another process, not compacting" >&2
+		return 1
+	fi
+	# Its owner is gone. Only the one who claims the takeover replaces the lock, and only while it still names that
+	# owner: somebody else may have taken it over, or released it, since it was read.
+	take=$lock.takeover-${owner:-none}
+	if ck_claim "$take"; then
+		if [ -e "$lock" ] && [ "$(cat "$lock" 2>/dev/null || true)" = "$owner" ] &&
+			printf '%s\n' "$$" > "$lock.new-$$" 2>/dev/null && mv -f "$lock.new-$$" "$lock" 2>/dev/null; then
+			rm -f "$take"
+			_CK_LOCKED_PATH=$lock
+			return 0
 		fi
-		echo "$slug: lock held (initializing), not compacting" >&2
-		return 1
-	fi
-	case $pid in
-	*[!0-9]*)
-		echo "$slug: invalid lock pid, not compacting" >&2
-		return 1
-		;;
-	esac
-	if ck_pid_alive "$pid"; then
-		echo "$slug: lock held by pid $pid, not compacting" >&2
-		return 1
-	fi
-	# Owner is gone: atomic in-place takeover via a subdir named after the dead pid,
-	# then re-check pid so two concurrent takeovers cannot clobber each other.
-	if mkdir "$lock/takeover.$pid" 2>/dev/null; then
-		cur_pid=$(cat "$lock/pid" 2>/dev/null || true)
-		if [ "$cur_pid" = "$pid" ]; then
-			if printf '%s\n' "$$" > "$lock/pid.tmp.$$" 2>/dev/null &&
-				mv -f "$lock/pid.tmp.$$" "$lock/pid" 2>/dev/null; then
-				rmdir "$lock/takeover.$pid" 2>/dev/null || true
-				_CK_LOCKED_PATH=$lock
-				return 0
-			fi
-			rm -f "$lock/pid.tmp.$$" 2>/dev/null || true
-			rmdir "$lock/takeover.$pid" 2>/dev/null || true
-			echo "$slug: cannot update lock in $CK_LOCK_DIR" >&2
-			return 2
-		fi
-		rmdir "$lock/takeover.$pid" 2>/dev/null || true
+		rm -f "$take" "$lock.new-$$"
+	elif [ -n "$(find "$take" -mmin +1 2>/dev/null || true)" ]; then
+		rm -f "$take"   # left by a takeover that died halfway: the next try gets the lock
 	fi
 	echo "$slug: lock held by another process, not compacting" >&2
 	return 1

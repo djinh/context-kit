@@ -271,7 +271,7 @@ already_lock=$(ck_lock_path already)
 CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" already "first" >"$tmp/already1.out" 2>&1 &
 p1=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-	[ -d "$already_lock" ] && break
+	[ -s "$already_lock" ] && break
 	sleep 0.1
 done
 out2=$(CONTEXT_KIT_TRIES=6 CONTEXT_KIT_RETRY_SLEEP=2 CONTEXT_KIT_SETTLE_SLEEP=1 CONTEXT_KIT_POLL_SLEEP=1 "$root/bin/compact-boundary" already "second" 2>&1); rc2=$?
@@ -297,12 +297,28 @@ check "two concurrent compact-session send only one /compact" 1 "$(wc -l < "$tmp
 if [ "$r1" -eq 3 ]; then err_lines=$(wc -l < "$tmp/race1.err" | tr -d ' '); else err_lines=$(wc -l < "$tmp/race2.err" | tr -d ' '); fi
 check "locked compact-session writes one line to stderr" 1 "$err_lines"
 
+# many callers at once, with and without a dead owner's lock: never two inside at the same time
+cat > "$tmp/holder.sh" <<'EOF'
+. "$1/lib/lib.sh"
+ck_lock_acquire "$2" 2>/dev/null || exit 0
+printf 'in\n' >> "$3"
+if (set -C; : > "$3.inside") 2>/dev/null; then sleep 0.2; rm -f "$3.inside"; else printf 'overlap\n' >> "$3"; fi
+ck_lock_release
+EOF
 ( : ) &
 dead_pid=$!
 wait "$dead_pid"
+: > "$tmp/holders"
+for round in 1 2 3 4 5 6 7 8 9 10 11 12; do
+	if [ $((round % 2)) = 0 ]; then printf '%s\n' "$dead_pid" > "$(ck_lock_path "crowd$round")"; fi
+	for _ in 1 2 3 4 5 6; do bash "$tmp/holder.sh" "$root" "crowd$round" "$tmp/holders" & done
+	wait
+done
+check "lock: never two holders at once" 0 "$(grep -c overlap "$tmp/holders")"
+if [ "$(grep -c in "$tmp/holders")" -ge 12 ]; then ok "lock: every round had a holder"; else bad "lock rounds" "$(grep -c in "$tmp/holders") of 12"; fi
+
 stale_lock=$(ck_lock_path stale)
-mkdir -p "$stale_lock"
-printf '%s\n' "$dead_pid" > "$stale_lock/pid"
+printf '%s\n' "$dead_pid" > "$stale_lock"
 "$root/bin/compact-session" stale "Keep: stale" >/dev/null 2>&1; check "compact-session takes over stale lock (exit 0)" 0 $?
 sleep 1
 check "compact-session after stale takeover sent /compact" "/compact Keep: stale" "$(cat "$tmp/recv-stale" 2>/dev/null)"
@@ -319,7 +335,7 @@ sig_lock=$(ck_lock_path lockfail)
 CONTEXT_KIT_CONFIRM_SLEEP=10 "$root/bin/compact-session" lockfail "Keep: sig" >/dev/null 2>&1 &
 spid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-	[ -f "$sig_lock/pid" ] && break
+	[ -s "$sig_lock" ] && break
 	sleep 0.1
 done
 kill -TERM "$spid" 2>/dev/null || true
@@ -327,7 +343,7 @@ wait "$spid" 2>/dev/null || true
 if [ -e "$sig_lock" ]; then bad "lock removed on SIGTERM" "$sig_lock remains"; else ok "lock removed on SIGTERM"; fi
 nofile "nothing typed after SIGTERM during confirm pause" "$tmp/recv-lockfail"
 
-leftover=$(find "$CONTEXT_KIT_LOCK_DIR" -maxdepth 1 -name '*.lock' 2>/dev/null)
+leftover=$(find "$CONTEXT_KIT_LOCK_DIR" -maxdepth 1 -name '*.lock*' 2>/dev/null)
 check "no locks left behind in lock dir" "" "$leftover"
 
 # --- 5. hooks ------------------------------------------------------------------------------

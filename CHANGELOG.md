@@ -19,7 +19,7 @@
   already below `CONTEXT_KIT_MIN_CTX`) and require a strictly lower `ctx%` to confirm compaction
   (same or higher exits 4).
 
-- Per-session `mkdir`-based locking (`CONTEXT_KIT_LOCK_DIR`, default
+- One lock file per session (`CONTEXT_KIT_LOCK_DIR`, default
   `~/.local/state/context-kit/lock`) held by `compact-session` and across retries by
   `compact-boundary`, with race-free takeover of dead-PID locks, cleanup on exit and signals,
   exit 3 when locked, and refusal without typing if the lock directory cannot be created (exit 6
